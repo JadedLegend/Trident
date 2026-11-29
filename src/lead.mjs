@@ -32,7 +32,7 @@ ${guide}`;
 // Tools that only read are allowed without asking.
 const READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite"];
 
-export function startLead({ cwd, emit, gate, board, team, askSeveral, library }) {
+export function startLead({ cwd, emit, gate, board, team, askSeveral, library, brief = "" }) {
   const inbox = [];
   let wake = null;
   let closed = false;
@@ -58,7 +58,7 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library })
       // Board tools only change Trident's own board, so they never need approval.
       allowedTools: [...READ_ONLY_TOOLS, ...BOARD_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : [])],
       includePartialMessages: true,
-      systemPrompt: { type: "preset", preset: "claude_code", append: LEAD_PROMPT(cwd, team, library?.guide() ?? "") },
+      systemPrompt: { type: "preset", preset: "claude_code", append: LEAD_PROMPT(cwd, team, library?.guide() ?? "") + brief },
       canUseTool: async (toolName, input, { signal }) => gate.request({ agent: "lead", toolName, input, signal }),
     },
   });

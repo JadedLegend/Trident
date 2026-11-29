@@ -1,7 +1,8 @@
 // Trident engine: a local web server on 127.0.0.1 only.
 //   GET  /            the interface
 //   GET  /events      live updates for every workplace (server-sent events); replays history on connect
-//   POST /workplaces  { name, folder?, members? }   make a new workplace
+//   POST /workplaces  { name, folder?, members?, mode?, rules?, knowledge? }   make a new workplace
+//   POST /folder/pick|scan|clone                    project setup: choose, check or copy a folder
 //   POST /message     { wp, text }                 send a message to that workplace's Lead
 //   POST /approval    { id, decision }             answer a pending approval
 //   POST /plan/approve { wp }                       approve the plan waiting on that workplace's board
@@ -10,7 +11,7 @@
 //   POST /settings    { maxAgents }                change Trident-wide settings
 import { createServer } from "node:http";
 import { readFileSync, appendFileSync, mkdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGate } from "./gate.mjs";
 import { startCodex } from "./codex.mjs";
@@ -18,6 +19,7 @@ import { openRouterConfig } from "./openrouter.mjs";
 import { openWorkplaces } from "./workplaces.mjs";
 import { openLibrary } from "./library.mjs";
 import { openSettings } from "./settings.mjs";
+import { scanFolder, cloneRepo, pickFolder } from "./project-setup.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = join(root, "data");
@@ -76,6 +78,24 @@ createServer(async (req, res) => {
       const r = workplaces.create(await body(req));
       if (r.error) return send(400, r.error);
       res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify(r.workplace));
+    } else if (req.method === "POST" && req.url.startsWith("/folder/")) {
+      // Project setup: choose, check or copy a folder before it becomes a workplace.
+      const d = await body(req);
+      const action = req.url.slice("/folder/".length);
+      let r;
+      if (action === "pick") r = await pickFolder();
+      else if (action === "scan") {
+        const folder = String(d.folder ?? "").trim();
+        const problem = folder ? workplaces.checkFolder(folder, d.mode === "existing" ? "existing" : "new") : null;
+        r = { problem, scan: folder && !problem ? scanFolder(resolve(folder)) : null };
+      } else if (action === "clone") {
+        const slug = String(d.url ?? "").split(/[/:]/).pop().replace(/\.git$/, "").replace(/[^A-Za-z0-9._-]+/g, "-") || "project";
+        const target = resolve(String(d.parent ?? "").trim() || join(root, "workplaces"), slug);
+        const problem = workplaces.checkFolder(target, "new");
+        r = problem ? { error: problem } : await cloneRepo(d.url, target);
+      } else r = { error: "Unknown folder action." };
+      if (r.error) return send(400, r.error);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/workplaces/remove") {
       const r = workplaces.remove((await body(req)).wp);
       if (r.error) return send(400, r.error);

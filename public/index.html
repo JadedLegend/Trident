@@ -57,6 +57,53 @@
   .new-wp .members label { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
   .new-wp .error { margin: 0; color: var(--destructive); }
   .new-wp .actions { gap: 0.5rem; }
+
+  /* Project setup (two steps in one dialog) */
+  .setup { max-width: 34rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+  .setup .setup-step { display: grid; gap: 1rem; }
+  .setup .setup-step[hidden] { display: none; }
+  .setup h2:focus { outline: none; }
+  .setup .ds-field { margin: 0; }
+  .setup .hint { margin: 0.375rem 0 0; font-size: 0.8125rem; color: var(--muted-foreground); }
+  .setup .choices { display: grid; gap: 0.5rem; }
+  .setup .choice { display: grid; gap: 0.25rem; text-align: left; min-height: 4rem; padding: 0.75rem 1rem; border: 0.0625rem solid var(--border); border-radius: var(--radius-lg, var(--radius-md)); background: var(--card, var(--background)); color: var(--foreground); font: inherit; cursor: pointer; }
+  .setup .choice:hover { background: var(--muted); }
+  .setup .choice:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.125rem; }
+  .setup .choice-name { font-weight: 600; }
+  .setup .choice-desc { font-size: 0.875rem; color: var(--muted-foreground); }
+  .setup .inline { display: flex; gap: 0.5rem; }
+  .setup .inline .ds-input { flex: 1; min-width: 0; }
+  .setup .inline .ds-btn, .setup .ds-row .ds-btn { min-height: 2.75rem; }
+  .setup .detected { padding: 0.75rem 1rem; border-radius: var(--radius-md); background: var(--muted); }
+  .setup .detected h3 { margin: 0 0 0.5rem; }
+  .setup .detected ul { display: grid; gap: 0.375rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; line-height: 1.45; }
+  .setup .detected li { display: grid; grid-template-columns: 1.25rem 1fr; gap: 0.25rem; }
+  .setup .detected li .mark { font-weight: 700; }
+  .setup .detected li.note { color: var(--muted-foreground); }
+  .setup .extra { border: 0.0625rem solid var(--border); border-radius: var(--radius-md); padding: 0 1rem; }
+  .setup .extra[open] { padding-bottom: 1rem; }
+  .setup .extra summary { display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; font-weight: 600; cursor: pointer; }
+  .setup .extra summary:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.125rem; }
+  .setup .extra .count { font-weight: 400; font-size: 0.8125rem; color: var(--muted-foreground); }
+  .setup .extra > * + * { margin-top: 0.75rem; }
+  .setup .items { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+  .setup .items:empty { display: none; }
+  .setup .items li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-left: 0.75rem; border-radius: var(--radius-md); background: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+  .setup .items li button { min-width: 2.75rem; min-height: 2.75rem; border: 0; background: transparent; color: var(--muted-foreground); font: inherit; cursor: pointer; }
+  .setup .items li button:hover { color: var(--foreground); }
+  .setup .file-pick { position: relative; overflow: hidden; }
+  .setup .file-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .setup .file-pick:focus-within { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.125rem; }
+  .setup .paste { display: grid; gap: 0.375rem; }
+  .setup .paste .ds-label { margin: 0.25rem 0 0; }
+  .setup .ds-input:not(textarea) { min-height: 2.75rem; }
+  .setup .members { gap: 0.5rem 1rem; }
+  .setup .members input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--primary); }
+  .setup .hint { margin-top: 0.5rem; }
+  .setup .hint:empty { display: none; }
+  .setup .detected ul { gap: 0.5rem; }
+  .setup .detected li { gap: 0.5rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 1.5rem; border-bottom: 0.0625rem solid var(--border); }
   .top h1 { margin: 0; font-size: 1.125rem; }
   /* "Where we are": one plain sentence about what's happening and whether you're needed */
@@ -199,28 +246,89 @@
   </div>
  </nav>
 
- <dialog id="new-wp" class="ds-card new-wp" aria-labelledby="new-wp-title">
-  <form id="new-wp-form" method="dialog">
-    <h2 id="new-wp-title" class="ds-card-title">New Workplace</h2>
+ <dialog id="new-wp" class="ds-card new-wp setup" aria-labelledby="new-wp-title">
+  <!-- Step 1: where the project comes from -->
+  <div id="setup-choose" class="setup-step">
+    <h2 id="new-wp-title" class="ds-card-title" tabindex="-1">New workplace</h2>
+    <div class="choices">
+      <button type="button" class="choice" data-mode="new"><span class="choice-name">Start fresh</span><span class="choice-desc">Trident makes a new, empty folder</span></button>
+      <button type="button" class="choice" data-mode="existing"><span class="choice-name">Open a folder you have</span><span class="choice-desc">Work on a project already on this computer</span></button>
+      <button type="button" class="choice" data-mode="clone"><span class="choice-name">Copy from a link</span><span class="choice-desc">Download a project from GitHub or similar</span></button>
+    </div>
+    <div class="ds-row actions"><button type="button" class="ds-btn ds-btn-ghost" data-close>Cancel</button></div>
+  </div>
+
+  <!-- Step 2: set it up -->
+  <form id="new-wp-form" class="setup-step" hidden novalidate>
+    <h2 id="setup-title" class="ds-card-title" tabindex="-1">Set up the workplace</h2>
+
+    <div class="ds-field" id="row-link" hidden>
+      <label class="ds-label" for="setup-link">Project link</label>
+      <div class="inline">
+        <input class="ds-input" id="setup-link" placeholder="https://github.com/name/project" autocomplete="off" spellcheck="false" />
+        <button type="button" class="ds-btn ds-btn-outline" id="setup-copy">Copy it</button>
+      </div>
+      <p class="hint">Saved in Trident's workplaces folder.</p>
+    </div>
+
+    <div class="ds-field" id="row-folder">
+      <label class="ds-label" for="setup-folder" id="setup-folder-label">Folder</label>
+      <div class="inline">
+        <input class="ds-input" id="setup-folder" name="folder" autocomplete="off" spellcheck="false" />
+        <button type="button" class="ds-btn ds-btn-outline" id="setup-browse">Browse</button>
+      </div>
+      <p class="hint" id="setup-folder-hint"></p>
+    </div>
+
+    <section class="detected" id="setup-detected" aria-live="polite" hidden>
+      <h3 class="ds-label">Found in this folder</h3>
+      <ul id="setup-found"></ul>
+    </section>
+
     <div class="ds-field">
       <label class="ds-label" for="new-wp-name">Name</label>
-      <input class="ds-input" id="new-wp-name" name="name" required maxlength="40" placeholder="Music site" autocomplete="off" />
+      <input class="ds-input" id="new-wp-name" name="name" maxlength="40" placeholder="Music site" autocomplete="off" />
     </div>
-    <div class="ds-field">
-      <label class="ds-label" for="new-wp-folder">Folder (optional)</label>
-      <input class="ds-input" id="new-wp-folder" name="folder" placeholder="Leave empty for a new folder" autocomplete="off" />
-      <p class="hint">Leave this empty and Trident makes a fresh folder for you. To use one you already have, paste its full path.</p>
-    </div>
+
     <fieldset class="members">
       <legend class="ds-label">Team</legend>
       <label><input type="checkbox" name="members" value="claude" checked /> Claude</label>
       <label><input type="checkbox" name="members" value="codex" checked /> Codex</label>
       <label><input type="checkbox" name="members" value="openrouter" checked /> OpenRouter</label>
     </fieldset>
+
+    <details class="extra" id="setup-rules-box">
+      <summary><span>Rules</span><span class="count" id="rules-count">Optional</span></summary>
+      <p class="hint">Every agent follows these.</p>
+      <ul class="items" id="rules-list"></ul>
+      <div class="inline">
+        <label class="sr-only" for="rule-text">New rule</label>
+        <input class="ds-input" id="rule-text" placeholder="Example: Keep the site in plain HTML, no frameworks" autocomplete="off" />
+        <button type="button" class="ds-btn ds-btn-outline" id="rule-add">Add rule</button>
+      </div>
+    </details>
+
+    <details class="extra" id="setup-knowledge-box">
+      <summary><span>Knowledge</span><span class="count" id="knowledge-count">Optional</span></summary>
+      <p class="hint">Files every agent can read. Kept by Trident, not in the project.</p>
+      <ul class="items" id="knowledge-list"></ul>
+      <div class="ds-row">
+        <label class="ds-btn ds-btn-outline file-pick">Add files<input type="file" id="knowledge-files" multiple accept=".md,.txt,.json,.csv,.yaml,.yml,.html,.xml,.pdf,.png,.jpg,.jpeg,.webp,.gif" /></label>
+        <button type="button" class="ds-btn ds-btn-ghost" id="paste-open">Paste text</button>
+      </div>
+      <div id="paste-box" class="paste" hidden>
+        <label class="ds-label" for="paste-name">Title</label>
+        <input class="ds-input" id="paste-name" placeholder="Brand notes" autocomplete="off" />
+        <label class="ds-label" for="paste-text">Text</label>
+        <textarea class="ds-input ds-textarea" id="paste-text" rows="5"></textarea>
+        <div class="ds-row"><button type="button" class="ds-btn ds-btn-outline" id="paste-add">Add as knowledge</button></div>
+      </div>
+    </details>
+
     <p class="error" id="new-wp-error" role="alert" hidden></p>
     <div class="ds-row actions">
       <button type="submit" class="ds-btn ds-btn-primary">Create workplace</button>
-      <button type="button" class="ds-btn ds-btn-ghost" id="new-wp-cancel">Cancel</button>
+      <button type="button" class="ds-btn ds-btn-ghost" id="setup-back">Back</button>
     </div>
   </form>
  </dialog>
@@ -988,31 +1096,238 @@ $("remove-wp-form").addEventListener("submit", async (ev) => {
   switchTo("main");
 });
 
-// ---- New workplace ----
+// ---- New workplace: project setup in two steps (choose where it comes from, then set it up) ----
 const dialog = $("new-wp");
+const setup = { mode: "new", scanned: null, rules: [], knowledge: [] };
+const showError = (text) => { $("new-wp-error").textContent = text; $("new-wp-error").hidden = !text; };
+
+function showStep(step) {
+  $("setup-choose").hidden = step !== "choose";
+  $("new-wp-form").hidden = step !== "setup";
+  showError("");
+  $(step === "choose" ? "new-wp-title" : "setup-title").focus();
+}
+
 $("new-wp-open").addEventListener("click", () => {
-  $("new-wp-error").hidden = true;
   $("new-wp-form").reset();
+  Object.assign(setup, { scanned: null, rules: [], knowledge: [] });
+  drawRules(); drawKnowledge();
   // Offer only workers that exist on this computer (OpenRouter needs its key).
   const known = new Set(workplaceList.flatMap((w) => w.members));
   dialog.querySelector('[value="openrouter"]').closest("label").hidden = !known.has("openrouter");
   dialog.showModal();
+  showStep("choose");
 });
-$("new-wp-cancel").addEventListener("click", () => dialog.close());
+dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+$("setup-back").addEventListener("click", () => showStep("choose"));
+// Escape steps back first, and only closes the dialog from the first step.
+dialog.addEventListener("cancel", (ev) => { if (!$("new-wp-form").hidden) { ev.preventDefault(); showStep("choose"); } });
+
+for (const b of dialog.querySelectorAll(".choice")) b.addEventListener("click", () => {
+  const mode = b.dataset.mode;
+  setup.mode = mode;
+  setup.scanned = null;
+  // A name filled in from the last folder doesn't belong to this one.
+  if (setup.autoName && $("new-wp-name").value === setup.autoName) $("new-wp-name").value = "";
+  setup.autoName = null;
+  $("setup-detected").hidden = true;
+  $("setup-folder").value = "";
+  $("setup-link").value = "";
+  $("row-link").hidden = mode !== "clone";
+  $("row-folder").hidden = mode === "clone";
+  $("setup-folder").readOnly = false;
+  $("setup-browse").hidden = false;
+  $("setup-folder-label").textContent = mode === "new" ? "Folder (optional)" : "Folder";
+  $("setup-folder").placeholder = mode === "new" ? "Leave empty for a new folder" : "C:\\Users\\you\\Projects\\name";
+  $("setup-folder-hint").textContent = mode === "new"
+    ? "Leave empty for a new folder."
+    : "";
+  $("setup-title").textContent = { new: "Start fresh", existing: "Open a folder you have", clone: "Copy from a link" }[mode];
+  showStep("setup");
+  $(mode === "clone" ? "setup-link" : mode === "existing" ? "setup-folder" : "new-wp-name").focus();
+});
+
+// What the folder holds, in plain words. Each line: a mark, then the words.
+function drawFound(scan) {
+  const lines = [];
+  const add = (mark, text, note) => lines.push({ mark, text, note });
+  if (scan.hasGit) {
+    add("✓", `Version history (git)${scan.branch ? `, on "${scan.branch}"` : ""}`);
+    add("i", `Trident saves its work into this history, as changes named "Trident"${scan.unsaved ? `. Your ${scan.unsaved} unsaved change${scan.unsaved === 1 ? "" : "s"} will be saved first` : ""}.`, true);
+  } else if (scan.exists && !scan.empty) {
+    add("+", "No version history yet. Trident starts one, so every change can be undone.");
+    if (scan.insideOtherRepo) add("i", `This folder sits inside another project's history (${scan.insideOtherRepo}). Trident keeps its own, separate one here.`, true);
+  }
+  if (scan.hasClaudeMd) add("✓", "CLAUDE.md (project guide)");
+  if (scan.hasAgentsMd) add("✓", "AGENTS.md (project guide)");
+  if (scan.framework) add("✓", `Built with ${scan.framework}`);
+  else if (scan.hasPackageJson) add("✓", "A JavaScript project (package.json)");
+  if (scan.python) add("✓", "A Python project");
+  if (scan.devCommand) add("✓", `Starts with "${scan.devCommand}"`);
+  if (scan.exists && scan.empty) add("✓", "An empty folder, ready to start");
+  else if (scan.exists && !scan.looksLikeCode) add("i", `${scan.files} file${scan.files === 1 ? "" : "s"}, no code found. Fine for writing or research.`, true);
+  $("setup-found").replaceChildren(...lines.map(({ mark, text, note }) => {
+    const li = document.createElement("li");
+    if (note) li.className = "note";
+    const m = document.createElement("span");
+    m.className = "mark";
+    m.setAttribute("aria-hidden", "true");
+    m.textContent = mark;
+    const t = document.createElement("span");
+    t.textContent = text;
+    li.append(m, t);
+    return li;
+  }));
+  $("setup-detected").hidden = !lines.length;
+}
+
+async function scanNow() {
+  const folder = $("setup-folder").value.trim();
+  setup.scanned = null;
+  $("setup-detected").hidden = true;
+  if (!folder) return true;
+  const res = await post("/folder/scan", { folder, mode: setup.mode });
+  if (!res.ok) { showError(await res.text()); return false; }
+  const { problem, scan } = await res.json();
+  if (problem) { showError(problem); return false; }
+  showError("");
+  setup.scanned = scan;
+  drawFound(scan);
+  const typed = $("new-wp-name").value.trim();
+  if (scan.name && (!typed || typed === setup.autoName)) {
+    setup.autoName = scan.name.slice(0, 40);
+    $("new-wp-name").value = setup.autoName;
+  }
+  return true;
+}
+$("setup-folder").addEventListener("change", scanNow);
+
+$("setup-browse").addEventListener("click", async (ev) => {
+  const b = ev.currentTarget;
+  b.disabled = true;
+  b.textContent = "Choosing…";
+  const res = await post("/folder/pick");
+  b.disabled = false;
+  b.textContent = "Browse";
+  if (!res.ok) { showError(await res.text()); return; }
+  const { folder } = await res.json();
+  if (!folder) return; // closed without choosing
+  $("setup-folder").value = folder;
+  scanNow();
+});
+
+$("setup-copy").addEventListener("click", async (ev) => {
+  const url = $("setup-link").value.trim();
+  if (!url) { showError("Paste the project's link first."); $("setup-link").focus(); return; }
+  const b = ev.currentTarget;
+  b.disabled = true;
+  b.textContent = "Copying…";
+  showError("");
+  const res = await post("/folder/clone", { url });
+  b.disabled = false;
+  b.textContent = "Copy it";
+  if (!res.ok) { showError(await res.text()); return; }
+  const { folder } = await res.json();
+  // The copy is now a folder you have: show it, fixed, and what's in it.
+  setup.mode = "existing";
+  $("row-link").hidden = true;
+  $("row-folder").hidden = false;
+  $("setup-folder").value = folder;
+  $("setup-folder").readOnly = true;
+  $("setup-browse").hidden = true;
+  $("setup-folder-label").textContent = "Copied to";
+  $("setup-folder-hint").textContent = "";
+  await scanNow();
+  $("new-wp-name").focus();
+});
+$("setup-link").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); $("setup-copy").click(); } });
+
+// Rules: short lines every agent follows.
+function drawRules() {
+  $("rules-count").textContent = setup.rules.length ? `${setup.rules.length} rule${setup.rules.length === 1 ? "" : "s"}` : "Optional";
+  $("rules-list").replaceChildren(...setup.rules.map((r, i) => listItem(r, `Remove rule: ${r}`, () => { setup.rules.splice(i, 1); drawRules(); })));
+}
+function listItem(text, removeLabel, onRemove) {
+  const li = document.createElement("li");
+  const t = document.createElement("span");
+  t.textContent = text;
+  const x = document.createElement("button");
+  x.type = "button";
+  x.textContent = "✕";
+  x.setAttribute("aria-label", removeLabel);
+  x.addEventListener("click", onRemove);
+  li.append(t, x);
+  return li;
+}
+function addRule() {
+  const text = $("rule-text").value.trim();
+  if (!text) return;
+  setup.rules.push(text);
+  $("rule-text").value = "";
+  drawRules();
+  $("rule-text").focus();
+}
+$("rule-add").addEventListener("click", addRule);
+$("rule-text").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addRule(); } });
+
+// Knowledge: files or pasted text, sent along when the workplace is created.
+function drawKnowledge() {
+  $("knowledge-count").textContent = setup.knowledge.length ? `${setup.knowledge.length} file${setup.knowledge.length === 1 ? "" : "s"}` : "Optional";
+  $("knowledge-list").replaceChildren(...setup.knowledge.map((k, i) => listItem(k.name, `Remove ${k.name}`, () => { setup.knowledge.splice(i, 1); drawKnowledge(); })));
+}
+$("knowledge-files").addEventListener("change", async (ev) => {
+  for (const file of ev.target.files) {
+    if (file.size > 10 * 1024 * 1024) { showError(`"${file.name}" is larger than 10 MB.`); continue; }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    setup.knowledge.push({ name: file.name, base64: btoa(bin) });
+  }
+  ev.target.value = "";
+  drawKnowledge();
+});
+$("paste-open").addEventListener("click", () => { $("paste-box").hidden = false; $("paste-name").focus(); });
+$("paste-add").addEventListener("click", () => {
+  const text = $("paste-text").value.trim();
+  if (!text) { showError("Paste some text first."); $("paste-text").focus(); return; }
+  const name = ($("paste-name").value.trim() || "Pasted note").slice(0, 70);
+  setup.knowledge.push({ name: /\.[a-z0-9]+$/i.test(name) ? name : `${name}.md`, text });
+  $("paste-name").value = "";
+  $("paste-text").value = "";
+  $("paste-box").hidden = true;
+  showError("");
+  drawKnowledge();
+  $("paste-open").focus();
+});
+
 $("new-wp-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = new FormData(ev.target);
+  const name = String(f.get("name") ?? "").trim();
+  if (!name) { showError("Give the workplace a name."); $("new-wp-name").focus(); return; }
+  if (setup.mode !== "new" && !$("setup-folder").value.trim()) {
+    showError($("row-folder").hidden ? "Copy the project first." : "Choose the folder first.");
+    $(($("row-folder").hidden ? "setup-link" : "setup-folder")).focus();
+    return;
+  }
+  if (setup.mode !== "new" && !setup.scanned && !(await scanNow())) return;
   const submit = ev.target.querySelector('[type="submit"]');
   // Setting up a folder and a Lead takes a few seconds; say so instead of looking stuck.
   submit.disabled = true;
   submit.textContent = "Creating…";
-  $("new-wp-error").hidden = true;
-  const res = await post("/workplaces", { name: f.get("name"), folder: f.get("folder"), members: f.getAll("members") });
+  showError("");
+  const res = await post("/workplaces", {
+    name,
+    folder: $("setup-folder").value.trim(),
+    mode: setup.mode,
+    members: f.getAll("members"),
+    rules: setup.rules,
+    knowledge: setup.knowledge,
+  });
   submit.disabled = false;
   submit.textContent = "Create workplace";
   if (!res.ok) {
-    $("new-wp-error").textContent = await res.text();
-    $("new-wp-error").hidden = false;
+    showError(await res.text());
     return;
   }
   const w = await res.json();

@@ -3,7 +3,7 @@
 //
 // The list lives in data/workplaces.json. The first workplace ("Main") keeps the original
 // data/ files and workspace folder, so nothing from before workplaces existed is lost.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync } from "node:fs";
 import { join, resolve, parse, isAbsolute, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { startLead } from "./lead.mjs";
@@ -11,6 +11,7 @@ import { openBoard } from "./board.mjs";
 import { startTeam, worktreeRootFor } from "./team.mjs";
 import { ensureRepo } from "./git.mjs";
 import { startCompare } from "./compare.mjs";
+import { projectBrief, saveKnowledge } from "./project-setup.mjs";
 
 const KNOWN_WORKERS = ["claude", "codex", "openrouter"];
 
@@ -31,6 +32,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     mkdirSync(wdata, { recursive: true });
     mkdirSync(w.folder, { recursive: true });
     ensureRepo(w.folder);
+    const brief = projectBrief({ folder: w.folder, rules: w.rules, knowledgeDir: join(wdata, "knowledge") });
 
     const emitWp = (e) => emit({ ...e, wp: w.id });
     const gateWp = { request: (o) => gate.request({ ...o, wp: w.id }) };
@@ -48,9 +50,10 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       members: w.members,
       library,
       settings,
+      brief,
       tellLead: (text) => lead.send(text),
     });
-    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library });
+    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, brief });
 
     board.changed();
     for (const m of board.recentTalk(50)) emitWp({ type: "talk", ...m }); // put earlier team talk on screen
@@ -66,7 +69,8 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
   const announce = () => emit({ type: "workplaces", list: list.map(summary) });
 
   // Check a folder a person typed, and explain any problem in plain words.
-  function checkFolder(folder) {
+  // mode "new": a fresh or empty folder. mode "existing": a folder you already have, with or without git.
+  function checkFolder(folder, mode = "new") {
     if (!isAbsolute(folder)) return "Use a full folder path, starting with a drive letter, like C:\\Users\\you\\Projects\\Name.";
     const f = resolve(folder);
     if (parse(f).root === f) return "That's a whole drive. Pick a folder inside it.";
@@ -76,20 +80,28 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     const clash = list.find((w) => inside(f, w.folder) || inside(w.folder, f));
     if (clash) return `The workplace "${clash.name}" already uses that folder (or one inside it). Each workplace needs its own folder.`;
     if (existsSync(f) && !statSync(f).isDirectory()) return "That path is a file, not a folder.";
-    if (existsSync(join(f, ".git"))) return "That folder already has its own version history (git). Trident would add its own saves to it, so for now pick a new or plain folder.";
+    if (mode === "existing" && !existsSync(f)) return "There's no folder at that path. Check it, or choose it with Browse.";
+    if (mode === "new" && existsSync(f) && readdirSync(f).length) return "That folder already has files in it. To work on them, go back and choose \"Open a folder you have\".";
     return null;
   }
 
-  function create({ name, folder, members }) {
+  function create({ name, folder, members, mode, rules, knowledge }) {
     name = String(name ?? "").trim().slice(0, 40);
     if (!name) return { error: "Give the workplace a name." };
     if (list.some((w) => w.name.toLowerCase() === name.toLowerCase())) return { error: `There's already a workplace called "${name}".` };
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workplace";
     const id = `${slug}-${randomUUID().slice(0, 4)}`;
     const target = String(folder ?? "").trim() || join(root, "workplaces", slug);
-    const problem = checkFolder(target);
+    const problem = checkFolder(target, mode === "existing" ? "existing" : "new");
     if (problem) return { error: problem };
-    const w = { id, name, folder: resolve(target), members: (members ?? []).filter((m) => KNOWN_WORKERS.includes(m)), created_at: Date.now() };
+    const w = {
+      id, name, folder: resolve(target),
+      members: (members ?? []).filter((m) => KNOWN_WORKERS.includes(m)),
+      rules: (Array.isArray(rules) ? rules : []).map((r) => String(r).trim().slice(0, 500)).filter(Boolean).slice(0, 50),
+      created_at: Date.now(),
+    };
+    const kept = saveKnowledge(join(dataDir, "workplaces", id, "knowledge"), knowledge);
+    if (kept.error) return { error: kept.error };
     list.push(w);
     save();
     start(w);
@@ -134,6 +146,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     get: (id) => live.get(id) ?? null,
     all: () => [...live.values()],
     create,
+    checkFolder,
     remove,
     cancelGoal,
     announce,

@@ -11,6 +11,9 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
 - **Cross-checking.** When a worker finishes, a model from a *different* company reviews it. Different models have different blind spots, which is the point.
 - **Team talk.** Agents can message each other and the Lead while they work. Messages never interrupt anyone; they're read the next time an agent looks, so nobody gets stuck waiting.
 - **Workplaces.** Separate studios, each with its own folder, team, board and chat. Removing one keeps its files.
+- **Project setup.** A new workplace can start fresh, open a folder you already have (Browse picks it), or copy a project from its link.
+  - Trident looks inside the folder and says what it found: git history, CLAUDE.md or AGENTS.md, the framework and how it starts.
+  - You can add rules and knowledge files (notes, briefs, PDFs, images). Every agent in that workplace follows the rules and can read the files.
 - **Ask several.** Put one question to several models and see their answers side by side.
 - **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
 - **Approvals.** Any risky command waits for you: allow once, deny, always allow, always deny.
@@ -72,7 +75,7 @@ You ──ask──▶ Lead ──plan──▶ you approve
 
 ## Status
 
-Early and personal. Working: planning, workers, cross-checks, team talk, workplaces, Ask several, approvals, the Library, and a Settings page (how many agents work at once, old Library versions).
+Early and personal. Working: planning, workers, cross-checks, team talk, workplaces with project setup, Ask several, approvals, the Library, and a Settings page (how many agents work at once, old Library versions).
 
 Not there yet:
 
