@@ -12,7 +12,7 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
 - **Team talk.** Agents can message each other and the Lead while they work. Messages never interrupt anyone; they're read the next time an agent looks, so nobody gets stuck waiting.
 - **Workplaces.** Separate studios, each with its own folder, team, board and chat. Removing one keeps its files.
 - **Ask several.** Put one question to several models and see their answers side by side.
-- **The Library** *(in progress).* A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
+- **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
 - **Approvals.** Any risky command waits for you: allow once, deny, always allow, always deny.
 
 ## Requirements
@@ -72,7 +72,24 @@ You ──ask──▶ Lead ──plan──▶ you approve
 
 ## Status
 
-Early and personal. Working: planning, workers, cross-checks, team talk, workplaces, Ask several, approvals. In progress: the Library screens and the Settings page (including how many agents work at once).
+Early and personal. Working: planning, workers, cross-checks, team talk, workplaces, Ask several, approvals, the Library, and a Settings page (how many agents work at once, old Library versions).
+
+Not there yet:
+
+- **No place in the app to add models or paste an API key.** OpenRouter is set up only by typing the commands above in a terminal.
+- **The online copy doesn't work.** `trident.braynesnax.workers.dev` holds only the page, not the engine, so the Lead never answers there. Trident has to run on your own computer.
+
+## Where it's headed
+
+Today Trident is a working base: a Lead and its workers, a Library, separate workplaces, and one chat with the Lead in each. The goal is closer to Band's rooms and agents, plus PandaOS's Atlas and Canvas, with its own twists. Full notes: [docs/ideas-room.md](docs/ideas-room.md).
+
+- **Party cards.** One card per AI across the top, each with its own account, showing how much of its plan and conversation memory is left, and a reasoning slider (low to xhigh).
+- **A shared room.** Agents talk to the whole team by default, and mark a message "just for you" when it's only your business.
+- **A cross-talk setting.** Turn the agents' discussion, feedback and brainstorming up or down. Each message is labelled (idea, feedback, question, blocker, FYI, for you), and the setting decides which labels get a reply.
+- **Status on every reply.** Each agent says roughly how long it will take, who it needs, and what it's waiting on, so nobody sits idle without you knowing why.
+- **Steering.** An agent can push an important message into another agent's running task, within limits so they don't keep interrupting each other.
+- **Models and keys in the app.** Add agents, pick models, and enter keys from the interface.
+- **Atlas and Canvas,** after a proper study of PandaOS. The first study only covered how agents hand work to each other, not the screens.
 
 ## Privacy
 
