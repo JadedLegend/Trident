@@ -397,6 +397,13 @@
   .settings .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
   .settings .confirm p { margin: 0; flex-basis: 100%; }
   .settings .saved { margin: 0; font-size: 0.8125rem; color: var(--muted-foreground); }
+  .settings .saved.bad { color: var(--destructive); }
+  .models { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem; }
+  .models .ds-field { max-width: none; }
+  .settings .wide-field { max-width: 28rem; }
+  .settings .field-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+  .settings .field-row .ds-input { flex: 1 1 14rem; min-width: 0; }
+  .settings .key-state { margin: 0; }
 
   @media (max-width: 760px) {
     .lib { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
@@ -737,6 +744,31 @@
  <section class="pageview" id="settings-view" aria-labelledby="settings-title" hidden>
   <header class="top"><h1 id="settings-title">Settings</h1></header>
   <div class="settings">
+    <section aria-labelledby="set-models-title">
+      <h2 class="ds-section-title" id="set-models-title">Models</h2>
+      <p class="hint">Workers switch from their next task, the Lead from its next message.</p>
+      <div class="models">
+        <div class="ds-field"><label class="ds-label" for="model-lead">Lead</label><select class="ds-select ds-input" id="model-lead" data-agent="lead"><option value="">Default</option></select></div>
+        <div class="ds-field"><label class="ds-label" for="model-claude">Claude</label><select class="ds-select ds-input" id="model-claude" data-agent="claude"><option value="">Default</option></select></div>
+        <div class="ds-field"><label class="ds-label" for="model-codex">Codex</label><select class="ds-select ds-input" id="model-codex" data-agent="codex"><option value="">Default</option></select></div>
+      </div>
+      <form class="ds-field wide-field" id="or-model-form">
+        <label class="ds-label" for="model-openrouter">OpenRouter</label>
+        <div class="field-row">
+          <input class="ds-input" id="model-openrouter" list="or-models" autocomplete="off" spellcheck="false" placeholder="vendor/model" aria-describedby="or-model-hint" />
+          <button type="submit" class="ds-btn ds-btn-outline" id="or-model-use">Use this model</button>
+        </div>
+        <datalist id="or-models"></datalist>
+        <p class="hint" id="or-model-hint"></p>
+      </form>
+      <p class="saved" id="set-models-saved" role="status"></p>
+    </section>
+    <section aria-labelledby="set-key-title">
+      <h2 class="ds-section-title" id="set-key-title">OpenRouter key</h2>
+      <p class="hint">Checked with OpenRouter before it's kept. Stored in your Windows user settings, not in Trident's files.</p>
+      <div id="key-box"></div>
+      <p class="saved" id="set-key-saved" role="status"></p>
+    </section>
     <section aria-labelledby="set-agents-title">
       <h2 class="ds-section-title" id="set-agents-title">Agents working at once</h2>
       <p class="hint">How many workers can work at the same moment in each workplace. Extra tasks wait in line and start by themselves. More at once is faster but uses more of your plans at once.</p>
@@ -1005,6 +1037,7 @@ new EventSource("/events").onmessage = (ev) => {
   if (e.type === "party") { partyData = e; queueParty(); return; }
   if (e.type === "atlas") { atlasData = e; renderAtlas(); if (view === "overview") drawOverview(); return; }
   if (e.type === "settings") { renderSettings(e.settings); return; }
+  if (e.type === "keys") { keys = e; renderKey(); renderModels(); return; }
   if (!e.wp || e.wp === current) { apply(e); renderNow(); if (typeof canvasEvent === "function") canvasEvent(e); }
   renderSidebar();
 };
@@ -1027,7 +1060,7 @@ function showView(v) {
   $("open-settings").setAttribute("aria-current", v === "settings" ? "page" : "false");
   renderSidebar();
   if (v === "library") { renderLibrary(); post("/library/refresh"); } // notes may have changed outside Trident (Obsidian, Joplin)
-  if (v === "settings") post("/library/refresh");
+  if (v === "settings") { post("/library/refresh"); loadModels(); }
   if (v === "overview") loadOverview();
   if (v === "canvas") canvasOpen();
   if (v === "atlas") { renderAtlas(); post("/atlas/refresh"); } // pages may have been changed outside Trident
@@ -1199,9 +1232,129 @@ $("new-note-open").addEventListener("click", () => {
 });
 
 // ---- Settings ----
+var currentSettings = { models: {} };
 function renderSettings(s) {
+  currentSettings = s;
   $("set-agents").value = String(s.maxAgents);
+  renderModels();
 }
+
+// ---- Models: each list comes from the service itself, asked when Settings opens ----
+var modelLists = null;
+var keys = { openrouter: { set: false } };
+async function loadModels() {
+  if (modelLists) return;
+  $("set-models-saved").textContent = "Getting the model lists…";
+  try {
+    modelLists = await (await fetch("/models")).json();
+    $("set-models-saved").textContent = "";
+  } catch {
+    $("set-models-saved").textContent = "Couldn't get the model lists. Open Settings again to retry.";
+  }
+  renderModels();
+}
+const MODEL_SOURCE = { lead: "claude", claude: "claude", codex: "codex" };
+function renderModels() {
+  for (const sel of document.querySelectorAll(".models select")) {
+    const agent = sel.dataset.agent;
+    const src = modelLists?.[MODEL_SOURCE[agent]];
+    const chosen = currentSettings.models?.[agent] ?? "";
+    const opts = [el("option", "", src?.default ? `Default (${src.default})` : "Default")];
+    opts[0].value = "";
+    for (const m of src?.list ?? []) { const o = el("option", "", m.name); o.value = m.id; opts.push(o); }
+    if (chosen && !(src?.list ?? []).some((m) => m.id === chosen)) { const o = el("option", "", chosen); o.value = chosen; opts.push(o); }
+    sel.replaceChildren(...opts);
+    sel.value = chosen;
+  }
+  // OpenRouter: type or pick from the list; it needs a key first.
+  const input = $("model-openrouter");
+  const list = modelLists?.openrouter?.list ?? [];
+  if (!$("or-models").children.length && list.length) $("or-models").replaceChildren(...list.map((m) => Object.assign(document.createElement("option"), { value: m.id, label: m.name })));
+  if (document.activeElement !== input) input.value = keys.openrouter.set ? keys.openrouter.model : currentSettings.models?.openrouter ?? "";
+  input.disabled = $("or-model-use").disabled = !keys.openrouter.set;
+  orHint();
+}
+function orHint() {
+  const hint = $("or-model-hint");
+  if (!keys.openrouter.set) { hint.textContent = "Add an OpenRouter key below to use OpenRouter models."; return; }
+  const m = (modelLists?.openrouter?.list ?? []).find((x) => x.id === $("model-openrouter").value.trim());
+  hint.textContent = m ? `${m.name}: $${m.in ?? "?"} in, $${m.out ?? "?"} out per million tokens.` : "Only models that can use tools are listed.";
+}
+$("model-openrouter").addEventListener("input", orHint);
+async function saveModel(agent, id, label) {
+  const out = $("set-models-saved");
+  out.classList.remove("bad");
+  out.textContent = "Saving…";
+  const res = await post("/settings", { models: { [agent]: id } });
+  if (res.ok) out.textContent = `Saved. ${label} now uses ${id || "the default model"}.`;
+  else { out.classList.add("bad"); out.textContent = await res.text(); renderModels(); }
+}
+for (const sel of document.querySelectorAll(".models select")) {
+  sel.addEventListener("change", () => saveModel(sel.dataset.agent, sel.value, $(`model-${sel.dataset.agent}`).labels[0].textContent));
+}
+$("or-model-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  saveModel("openrouter", $("model-openrouter").value.trim(), "OpenRouter");
+});
+
+// ---- OpenRouter key: typed by you, checked before it's kept, never shown again ----
+function renderKey(editing = false) {
+  const box = $("key-box");
+  const k = keys.openrouter;
+  if (k.set && !editing) {
+    const state = el("p", "key-state", `A key is set, ending in …${k.last4}.`);
+    const row = el("div", "ds-row");
+    const replace = el("button", "ds-btn ds-btn-outline", "Replace key");
+    const remove = el("button", "ds-btn ds-btn-ghost", "Remove key");
+    replace.type = remove.type = "button";
+    replace.addEventListener("click", () => renderKey(true));
+    remove.addEventListener("click", () => {
+      // Asks once more, with the safe choice focused.
+      const yes = el("button", "ds-btn ds-btn-destructive", "Yes, remove it");
+      const no = el("button", "ds-btn ds-btn-ghost", "Keep it");
+      yes.type = no.type = "button";
+      yes.addEventListener("click", async () => {
+        const res = await post("/keys/openrouter/remove");
+        $("set-key-saved").textContent = res.ok ? "Removed. OpenRouter is off the teams until you add a key again." : await res.text();
+      });
+      no.addEventListener("click", () => renderKey());
+      row.replaceChildren(el("p", "key-state", "Remove the key? OpenRouter leaves every team."), yes, no);
+      row.classList.add("confirm");
+      no.focus();
+    });
+    row.append(replace, remove);
+    box.replaceChildren(state, row);
+    return;
+  }
+  const form = document.createElement("form");
+  form.className = "ds-field wide-field";
+  form.innerHTML = `<label class="ds-label" for="or-key">OpenRouter key</label>
+    <div class="field-row"><input class="ds-input" id="or-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…" aria-describedby="set-key-saved" />
+    <button type="submit" class="ds-btn ds-btn-primary">Check and save</button></div>`;
+  if (k.set) {
+    const cancel = el("button", "ds-btn ds-btn-ghost", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", () => renderKey());
+    form.querySelector(".field-row").append(cancel);
+  }
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const input = form.querySelector("input");
+    const out = $("set-key-saved");
+    out.classList.remove("bad");
+    out.textContent = "Checking with OpenRouter…";
+    input.removeAttribute("aria-invalid");
+    const res = await post("/keys/openrouter", { key: input.value });
+    if (res.ok) { input.value = ""; out.textContent = "Saved. The key works, and OpenRouter can join your teams."; return; }
+    out.classList.add("bad");
+    out.textContent = await res.text();
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+  });
+  box.replaceChildren(form);
+  if (editing) form.querySelector("input").focus();
+}
+renderKey();
 $("set-agents").addEventListener("change", async (ev) => {
   const res = await post("/settings", { maxAgents: Number(ev.target.value) });
   $("set-agents-saved").textContent = res.ok ? `Saved. Up to ${ev.target.value} at once, starting with the next task.` : await res.text();
