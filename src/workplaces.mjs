@@ -19,7 +19,8 @@ const KNOWN_WORKERS = ["claude", "codex", "openrouter"];
 // How hard each agent thinks until the user changes it on its card. Claude's default is high; Codex ran at medium before.
 const DEFAULT_EFFORT = { lead: "high", claude: "high", codex: "medium" };
 
-export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, atlas, party, settings }) {
+export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter = () => null, library, atlas, party, settings }) {
+  const modelOf = (agent) => settings?.get().models?.[agent] || null;
   const listFile = join(dataDir, "workplaces.json");
   let list = [];
   try { list = JSON.parse(readFileSync(listFile, "utf8")); } catch {}
@@ -45,7 +46,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     const emitWp = (e) => emit({ ...e, wp: w.id });
     const gateWp = { request: (o) => gate.request({ ...o, wp: w.id }) };
     const board = openBoard(join(wdata, "trident.db"), emitWp);
-    const askSeveral = startCompare({ emit: emitWp, codex, openRouterKey: openrouter?.key, cwd: w.folder });
+    const askSeveral = startCompare({ emit: emitWp, codex, openRouterKey: () => openrouter()?.key, cwd: w.folder });
     let lead = null;
     const team = startTeam({
       workspace: w.folder,
@@ -55,6 +56,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       board,
       codex,
       openrouter,
+      modelOf,
       members: w.members,
       library,
       atlas,
@@ -67,7 +69,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       getLead: () => lead,
       crosstalkOf: () => w.crosstalk ?? "normal",
     });
-    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, atlas, scope: w.id, party, effort: w.effort?.lead ?? DEFAULT_EFFORT.lead, brief });
+    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, atlas, scope: w.id, party, effort: w.effort?.lead ?? DEFAULT_EFFORT.lead, model: modelOf("lead") || undefined, brief });
 
     board.changed();
     for (const m of board.recentTalk(50)) emitWp({ type: "talk", ...m }); // put earlier team talk on screen
@@ -166,7 +168,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       name: w.name,
       folder: w.folder,
       members: running.team.workers,
-      available: ["claude", "codex", ...(openrouter ? ["openrouter"] : [])],
+      available: ["claude", "codex", ...(openrouter() ? ["openrouter"] : [])],
       rules: w.rules ?? [],
       knowledge: listKnowledge(knowledgeDirOf(w)),
       knowledgeDir: knowledgeDirOf(w),
@@ -209,17 +211,44 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
         const running = live.get(id);
         if (info(id).busy) return { error: "The team is busy with a goal. Change the team once it's done or cancelled." };
         w.members = next;
-        running.team.stopAll();
-        running.lead.close();
-        running.board.close();
-        save();
-        start(w);
+        restart(w);
         emit({ type: "message", wp: id, agent: "team", text: `Team changed to ${next.map((m) => NAMES[m] ?? m).join(", ")}. The Lead starts fresh; the board and chat are kept.` });
       }
     }
     save();
     announce();
     return info(id);
+  }
+
+  // Stop a workplace and start it again with the same board and chat (the Lead starts fresh).
+  function restart(w) {
+    const running = live.get(w.id);
+    running.team.stopAll();
+    running.lead.close();
+    running.board.close();
+    save();
+    start(w);
+  }
+
+  // OpenRouter's key was added or removed: teams are built at start, so idle workplaces restart to pick it up.
+  // A busy one keeps going and is told; its OpenRouter tasks fail clearly if the key is gone.
+  function providersChanged(what) {
+    for (const w of list) {
+      if (!live.get(w.id)) continue;
+      if (w.members?.length && !w.members.includes("openrouter")) continue; // OpenRouter isn't on this team
+      if (info(w.id).busy) {
+        emit({ type: "message", wp: w.id, agent: "team", text: `${what} It reaches this workplace's team once you change the team, or restart Trident.` });
+        continue;
+      }
+      restart(w);
+      emit({ type: "message", wp: w.id, agent: "team", text: `${what} The Lead starts fresh; the board and chat are kept.` });
+    }
+    announce();
+  }
+
+  // The Lead's model, picked in Settings: every running Lead switches from its next turn.
+  function leadModelChanged() {
+    for (const r of live.values()) r.lead.setModel(modelOf("lead"));
   }
 
   function addKnowledge(id, items) {
@@ -298,6 +327,8 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     create,
     info,
     update,
+    providersChanged,
+    leadModelChanged,
     addKnowledge,
     removeKnowledge,
     checkFolder,

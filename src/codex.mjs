@@ -85,9 +85,9 @@ export function startCodex({ emit, onRateLimits }) {
   }
 
   // One conversation with Codex. `run(text)` resolves with Codex's final message for that turn.
-  async function thread({ cwd, sandbox = "workspace-write", onRequest, onItem, onUsage, effort = "medium" }) {
+  async function thread({ cwd, sandbox = "workspace-write", onRequest, onItem, onUsage, effort = "medium", model }) {
     await (ready ?? start());
-    const { thread } = await request("thread/start", { cwd, sandbox, approvalPolicy: "untrusted", approvalsReviewer: "user", ephemeral: true });
+    const { thread } = await request("thread/start", { ...(model && { model }), cwd, sandbox, approvalPolicy: "untrusted", approvalsReviewer: "user", ephemeral: true });
     let finish = null;
     let last = "";
     let lastError = "";
@@ -163,5 +163,18 @@ export function startCodex({ emit, onRateLimits }) {
     } catch {}
   }
 
-  return { thread, unavailableReason, refreshUsage, stop: () => proc?.kill() };
+  // The models your ChatGPT plan can use in Codex (starts Codex if it isn't running yet).
+  async function listModels() {
+    await (ready ?? start());
+    const out = [];
+    let cursor = null;
+    do {
+      const r = await request("model/list", { cursor, limit: 50 });
+      out.push(...(r?.data ?? []));
+      cursor = r?.nextCursor ?? null;
+    } while (cursor && out.length < 200);
+    return out.filter((m) => !m.hidden);
+  }
+
+  return { thread, unavailableReason, refreshUsage, listModels, stop: () => proc?.kill() };
 }

@@ -7,7 +7,7 @@
 // Everything here is read from what the services report; nothing is guessed. Unknown stays unknown.
 export const EFFORTS = ["low", "medium", "high", "xhigh"];
 
-export function openParty({ emit, openrouter }) {
+export function openParty({ emit, openrouter: getOpenrouter = () => null }) {
   const plan = {}; // vendor -> { account, windows: [{ label, used, resetsAt }], note }
   const memory = {}; // `${wp}|${agent}` -> { used: 0-100, at }
   const reports = {}; // `${wp}|${agent}` -> { eta, needs, waiting, at }
@@ -59,7 +59,11 @@ export function openParty({ emit, openrouter }) {
     },
     // OpenRouter: the key's credit (no cost to ask).
     async openrouterUsage() {
-      if (!openrouter?.key) return;
+      const openrouter = getOpenrouter();
+      if (!openrouter?.key) {
+        if (plan.openrouter) { delete plan.openrouter; changed(); }
+        return;
+      }
       try {
         const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${openrouter.key}` }, redirect: "error" });
         if (!r.ok) return;

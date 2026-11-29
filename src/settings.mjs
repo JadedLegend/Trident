@@ -1,11 +1,18 @@
 // Trident-wide settings the user changes on the Settings screen, kept in data/settings.json.
+// Keys are never kept here (see openrouter.mjs): this whole object is sent to the screen.
 import { readFileSync, writeFileSync } from "node:fs";
 
-const DEFAULTS = { maxAgents: 3 }; // how many workers may be working at the same moment, per workplace
+// maxAgents: how many workers may be working at the same moment, per workplace.
+// models: which model each agent uses; empty means that service's default.
+const DEFAULTS = { maxAgents: 3, models: { lead: "", claude: "", codex: "", openrouter: "" } };
+export const MODEL_AGENTS = Object.keys(DEFAULTS.models);
 
 export function openSettings({ file, emit }) {
-  let s = { ...DEFAULTS };
-  try { s = { ...s, ...JSON.parse(readFileSync(file, "utf8")) }; } catch {}
+  let s = structuredClone(DEFAULTS);
+  try {
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    s = { ...s, ...saved, models: { ...s.models, ...saved.models } };
+  } catch {}
   const announce = () => emit({ type: "settings", settings: s });
   return {
     get: () => s,
@@ -15,6 +22,14 @@ export function openSettings({ file, emit }) {
         const n = Math.round(Number(changes.maxAgents));
         if (!(n >= 1 && n <= 10)) return { error: "Pick a number from 1 to 10." };
         s.maxAgents = n;
+      }
+      if (changes.models && typeof changes.models === "object") {
+        for (const [agent, id] of Object.entries(changes.models)) {
+          const v = String(id ?? "").trim();
+          if (!MODEL_AGENTS.includes(agent)) return { error: `There's no agent called ${agent}.` };
+          if (v.length > 120 || !/^[\w.:/@-]*$/.test(v)) return { error: "That doesn't look like a model name." };
+          s.models[agent] = v;
+        }
       }
       writeFileSync(file, JSON.stringify(s, null, 2));
       announce();

@@ -11,7 +11,9 @@
 //   POST /interrupt   { wp }                       stop that Lead's current turn
 //   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
-//   POST /settings    { maxAgents }                change Trident-wide settings
+//   POST /settings    { maxAgents?, models? }      change Trident-wide settings (models: { lead, claude, codex, openrouter })
+//   GET  /models                                   the models each service offers you right now
+//   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
 import { createServer } from "node:http";
 import { readFileSync, appendFileSync, mkdirSync } from "node:fs";
 import { join, dirname, resolve, extname } from "node:path";
@@ -19,7 +21,8 @@ import { fileURLToPath } from "node:url";
 import { createGate } from "./gate.mjs";
 import { startCodex } from "./codex.mjs";
 import { openParty } from "./party.mjs";
-import { openRouterConfig } from "./openrouter.mjs";
+import { openRouterConfig, saveKey, removeKey } from "./openrouter.mjs";
+import { openCatalog } from "./models.mjs";
 import { openWorkplaces } from "./workplaces.mjs";
 import { openLibrary } from "./library.mjs";
 import { openAtlas } from "./atlas.mjs";
@@ -47,13 +50,17 @@ function emit(event) {
 }
 
 const gate = createGate({ rulesFile: join(dataDir, "rules.json"), emit });
-const openrouter = openRouterConfig(); // null until OPENROUTER_API_KEY is set
-const party = openParty({ emit, openrouter });
+const settings = openSettings({ file: join(dataDir, "settings.json"), emit });
+// OpenRouter can change while Trident runs (a key added or removed, another model), so everyone reads it through getOpenrouter.
+let openrouter = openRouterConfig({ model: settings.get().models.openrouter }); // null until there's a key
+const getOpenrouter = () => openrouter;
+// What the screen may know about the key: whether there is one, and its last four characters. Never the key.
+const announceKeys = () => emit({ type: "keys", openrouter: openrouter ? { set: true, last4: openrouter.last4, model: openrouter.model } : { set: false } });
+const party = openParty({ emit, openrouter: getOpenrouter });
 const codex = startCodex({ emit, onRateLimits: (r) => party.codexUsage(r) });
 const library = openLibrary({ dir: join(root, "library"), emit });
-const settings = openSettings({ file: join(dataDir, "settings.json"), emit });
 const atlas = openAtlas({ dir: join(root, "atlas"), emit });
-const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, atlas, party, settings });
+const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter: getOpenrouter, library, atlas, party, settings });
 // Plan usage for the party cards: Codex and OpenRouter at start and every ten minutes (Claude reports through its Lead).
 const refreshPlans = () => { codex.refreshUsage(); party.openrouterUsage(); };
 refreshPlans();
@@ -62,6 +69,8 @@ party.changed();
 atlas.changed();
 library.changed();
 settings.announce();
+announceKeys();
+const catalog = openCatalog({ codex });
 // Check the OpenRouter key and model once at startup, without generating anything.
 openrouter?.check().then((problem) => problem && emit({ type: "error", agent: "openrouter", text: problem })).catch(() => {});
 
@@ -177,9 +186,50 @@ createServer(async (req, res) => {
       if (r.error) return send(400, r.error);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/settings") {
-      const r = settings.set(await body(req));
+      const changes = await body(req);
+      const before = { ...settings.get().models };
+      // A new OpenRouter model is checked first (it must exist and use tools).
+      const orModel = changes.models?.openrouter;
+      let nextOr = null;
+      if (orModel !== undefined && openrouter && orModel !== before.openrouter) {
+        nextOr = openRouterConfig({ key: openrouter.key, model: orModel });
+        const problem = await nextOr.checkModel().catch(() => "Couldn't reach OpenRouter to check that model. Try again in a moment.");
+        if (problem) return send(400, problem);
+      }
+      const r = settings.set(changes);
       if (r.error) return send(400, r.error);
+      if (nextOr) {
+        openrouter = nextOr;
+        announceKeys();
+        party.openrouterUsage();
+      }
+      if (r.settings.models.lead !== before.lead) workplaces.leadModelChanged();
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r.settings));
+    } else if (req.method === "GET" && req.url === "/models") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(await catalog()));
+    } else if (req.method === "POST" && req.url === "/keys/openrouter") {
+      // The key is checked with OpenRouter before it is kept; a key that doesn't work is never saved.
+      const key = String((await body(req)).key ?? "").trim();
+      if (!key) return send(400, "Paste your OpenRouter key first.");
+      if (key.length > 200 || /\s/.test(key)) return send(400, "That doesn't look like an OpenRouter key.");
+      const next = openRouterConfig({ key, model: settings.get().models.openrouter });
+      const problem = await next.checkKey().catch(() => "Couldn't reach OpenRouter to check the key. Try again in a moment.");
+      if (problem) return send(400, problem);
+      const had = !!openrouter;
+      saveKey(key);
+      openrouter = next;
+      announceKeys();
+      party.openrouterUsage();
+      workplaces.providersChanged(had ? "The OpenRouter key was replaced." : "OpenRouter was added: its key works.");
+      send(204);
+    } else if (req.method === "POST" && req.url === "/keys/openrouter/remove") {
+      if (!openrouter) return send(204);
+      removeKey();
+      openrouter = null;
+      announceKeys();
+      party.openrouterUsage();
+      workplaces.providersChanged("The OpenRouter key was removed, so OpenRouter is off the team.");
+      send(204);
     } else if (req.method === "POST" && req.url === "/approval") {
       const { id, decision } = await body(req);
       const ok = ["allow", "deny", "always-allow", "always-deny"].includes(decision) && gate.decide(id, decision);

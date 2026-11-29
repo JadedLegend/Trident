@@ -35,7 +35,7 @@ ${guide}`;
 // Tools that only read are allowed without asking.
 const READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite"];
 
-export function startLead({ cwd, emit, gate, board, team, askSeveral, library, atlas, scope, party, effort, brief: getBrief = () => "" }) {
+export function startLead({ cwd, emit, gate, board, team, askSeveral, library, atlas, scope, party, effort, model, brief: getBrief = () => "" }) {
   const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? ""));
   let toldBrief = brief(); // what the Lead was last told about the project's rules and knowledge
   const inbox = [];
@@ -69,6 +69,7 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
       allowedTools: [...READ_ONLY_TOOLS, ...BOARD_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : []), ...(atlas ? ATLAS_TOOL_NAMES : [])],
       includePartialMessages: true,
       ...(effort && { effort }),
+      ...(model && { model }),
       systemPrompt: { type: "preset", preset: "claude_code", append: LEAD_PROMPT(cwd, team, library?.guide() ?? "") + toldBrief },
       canUseTool: async (toolName, input, { signal }) => gate.request({ agent: "lead", toolName, input, signal }),
     },
@@ -141,6 +142,8 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
     },
     // Change how hard the Lead thinks, from its next turn.
     setEffort: (level) => q.applyFlagSettings({ effortLevel: level }).catch(() => {}),
+    // Change the Lead's model (empty: the default), from its next turn.
+    setModel: (m) => q.setModel(m || undefined).catch(() => {}),
     // Ending the input stream lets the Lead's Claude process exit (used when a workplace is removed).
     close() {
       closed = true;

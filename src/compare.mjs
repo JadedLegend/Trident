@@ -22,7 +22,7 @@ export function startCompare({ emit, codex, openRouterKey, cwd }) {
     const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       redirect: "error",
-      headers: { authorization: `Bearer ${openRouterKey}`, "content-type": "application/json", "x-title": "Trident" },
+      headers: { authorization: `Bearer ${openRouterKey()}`, "content-type": "application/json", "x-title": "Trident" },
       body: JSON.stringify({ model, max_tokens: MAX_TOKENS, usage: { include: true }, messages: [{ role: "user", content: question }] }),
     });
     const body = await r.json().catch(() => ({}));
@@ -57,7 +57,7 @@ export function startCompare({ emit, codex, openRouterKey, cwd }) {
     const list = [...new Set(wanted)].slice(0, MAX_MODELS);
     if (list.length < 2) return { error: "Pick at least two models to compare." };
     const remote = list.filter((m) => m.includes("/"));
-    if (remote.length && !openRouterKey) return { error: "OpenRouter models need OPENROUTER_API_KEY. Use 'claude' and 'codex', or set the key." };
+    if (remote.length && !openRouterKey()) return { error: "OpenRouter models need an OpenRouter key (the user adds it in Settings). Use 'claude' and 'codex' for now." };
     if (remote.length) {
       const known = new Set((await models()).map((m) => m.id));
       const missing = remote.filter((m) => !known.has(m));

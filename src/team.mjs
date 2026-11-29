@@ -21,11 +21,11 @@ const VERDICT_SCHEMA = {
   additionalProperties: false,
 };
 
-export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, getLead = () => null, crosstalkOf = () => "normal", members, library, atlas, scope, party, effortOf = () => null, settings, brief: getBrief = () => "" }) {
+export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter: getOpenrouter = () => null, modelOf = () => null, tellLead, getLead = () => null, crosstalkOf = () => "normal", members, library, atlas, scope, party, effortOf = () => null, settings, brief: getBrief = () => "" }) {
   const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? "")); // the project's rules and knowledge, read fresh
   const jobs = new Map(); // task num -> { worker, wt, session }
   const seen = new Map(); // participant -> newest team-talk message already shown to them
-  const ALL = { claude: "Claude", codex: "Codex", ...(openrouter && { openrouter: `OpenRouter (${openrouter.model})` }) };
+  const ALL = { claude: "Claude", codex: "Codex", ...(getOpenrouter() && { openrouter: `OpenRouter (${getOpenrouter().model})` }) };
   // A workplace can choose who is on its team; unknown or unavailable names are ignored.
   const WORKERS = Object.fromEntries(Object.entries(ALL).filter(([k]) => !members?.length || members.includes(k)));
   if (!Object.keys(WORKERS).length) WORKERS.claude = ALL.claude; // a team always has at least one worker
@@ -81,6 +81,7 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       onMemory: (used) => party?.memory(scope, agent, used),
       onRateLimit: agent === "claude" ? (i) => party?.claudeRateEvent(i) : undefined,
       mcpServers: { team: talkTools(board, agent, seen, { onStatus: (r) => party?.report(scope, agent, r), talk }), ...(library && { library: libraryTools(library, agent) }), ...(atlas && { atlas: atlasTools(atlas, scope, agent) }) },
+      ...(agent === "claude" && modelOf("claude") && { model: modelOf("claude") }), // picked in Settings, from the next task
       ...(provider && { model: provider.model, env: provider.env }),
       onToolUse: (name, input) => {
         if (name.startsWith("mcp__team__") || name === "mcp__library__list" || name === "mcp__library__read" || name === "mcp__atlas__list" || name === "mcp__atlas__read") return;
@@ -105,6 +106,7 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       cwd: dir,
       sandbox: readOnly ? "read-only" : "workspace-write",
       effort: effortOf("codex") ?? "medium",
+      model: modelOf("codex") || undefined,
       onUsage: (used) => party?.memory(scope, "codex", used),
       onItem(item) {
         if (item.type === "commandExecution") activity("codex", "Command", item.command);
@@ -136,10 +138,14 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
     };
   }
 
-  const open = (worker, dir, opts) =>
-    worker === "codex" ? codexWorker(dir, opts) :
-    worker === "openrouter" ? claudeWorker(dir, { ...opts, agent: "openrouter", provider: openrouter }) :
-    claudeWorker(dir, opts);
+  function open(worker, dir, opts) {
+    if (worker === "codex") return codexWorker(dir, opts);
+    if (worker !== "openrouter") return claudeWorker(dir, opts);
+    // Read now, so a model picked in Settings applies from this task. Without a key it must not quietly run on Claude.
+    const provider = getOpenrouter();
+    if (!provider) throw new Error("OpenRouter has no key now. Add one in Settings, or give this task to someone else.");
+    return claudeWorker(dir, { ...opts, agent: "openrouter", provider });
+  }
 
   // ---- Prompts ---------------------------------------------------------------
   // Codex has no team tools yet, so it hears team talk at the start of each instruction instead.
@@ -359,7 +365,13 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       }
       jobs.get(num)?.session.close();
       board.updateTask(num, { status: "working", owner: worker, branch: wt.branch, worktree: wt.dir, base: wt.base, note: "", check_by: "", check_verdict: "", check_note: "" });
-      const session = await open(worker, wt.dir, { readOnly: false });
+      let session;
+      try {
+        session = await open(worker, wt.dir, { readOnly: false });
+      } catch (err) {
+        board.updateTask(num, { status: "blocked", note: oneLine(err.message) });
+        return `Task ${num} could not be started: ${oneLine(err.message, 200)}`;
+      }
       jobs.set(num, { worker, wt, session });
       const clashes = wt.conflicts?.length
         ? `\n\nThis is your earlier copy of the task, now updated with work accepted since. These files clashed and still contain <<<<<<< / ======= / >>>>>>> markers: ${wt.conflicts.join(", ")}. Combine both sides so nothing accepted is lost, and remove every marker.`
