@@ -5,11 +5,11 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
-export const TALK_TOOL_NAMES = ["say", "read"].map((n) => `mcp__team__${n}`);
+export const TALK_TOOL_NAMES = ["say", "read", "status"].map((n) => `mcp__team__${n}`);
 
 // `who` is this participant's name ("claude", "codex", "openrouter" or "lead").
 // `seen` remembers the newest message this participant has already been shown.
-export function talkTools(board, who, seen) {
+export function talkTools(board, who, seen, onStatus) {
   return createSdkMcpServer({
     name: "team",
     version: "1.0.0",
@@ -25,6 +25,19 @@ export function talkTools(board, who, seen) {
         async ({ text: t, to }) => {
           if (to === who) return text("That's you. Pick a teammate, or leave 'to' empty for everyone.");
           return text(board.say(who, to, t) ? "Sent." : "Nothing to send.");
+        },
+      ),
+      tool(
+        "status",
+        "Show on your card how your task stands: a rough time, who you need (a teammate or the user, or nobody), and what you're waiting on. Call it when you start, and again if that changes.",
+        {
+          eta: z.string().describe("Rough time, like 'about 10 minutes'."),
+          needs: z.string().optional().describe("Who you need: 'the user', a teammate, or leave empty."),
+          waiting: z.string().optional().describe("What you're waiting on, or leave empty."),
+        },
+        async ({ eta, needs, waiting }) => {
+          onStatus?.({ eta, needs, waiting });
+          return text("Shown on your card.");
         },
       ),
       tool(

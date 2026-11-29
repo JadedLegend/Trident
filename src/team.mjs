@@ -21,7 +21,7 @@ const VERDICT_SCHEMA = {
   additionalProperties: false,
 };
 
-export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, members, library, atlas, scope, settings, brief: getBrief = () => "" }) {
+export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, members, library, atlas, scope, party, effortOf = () => null, settings, brief: getBrief = () => "" }) {
   const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? "")); // the project's rules and knowledge, read fresh
   const jobs = new Map(); // task num -> { worker, wt, session }
   const seen = new Map(); // participant -> newest team-talk message already shown to them
@@ -72,11 +72,15 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       instructions:
         `You are a ${readOnly ? "checker" : "worker"} on Trident, the user's multi-agent team. Your folder is ${dir}.\n` +
         `Your teammates in this workplace: ${teammates}. You can talk with them whenever it helps, with the team tools: say (send) and read (see new messages).\n` +
+        (readOnly ? "" : `When you start, call the team tool status once (rough time, who you need, what you're waiting on), and again if that changes.\n`) +
         `The shared Library (library tools: list, read, write) holds skills and notes; use it whenever it helps.\n` +
         (atlas ? `This project's Atlas (atlas tools: list, read, write) holds what was decided and learned before; check it when it matters.\n` : "") +
         `\n${library?.guide() ?? ""}`,
       allowedTools: [...READ_TOOLS, ...TALK_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : []), ...(atlas ? ATLAS_TOOL_NAMES : [])],
-      mcpServers: { team: talkTools(board, agent, seen), ...(library && { library: libraryTools(library, agent) }), ...(atlas && { atlas: atlasTools(atlas, scope, agent) }) },
+      ...(agent === "claude" && effortOf(agent) && { effort: effortOf(agent) }), // OpenRouter models don't all take an effort level
+      onMemory: (used) => party?.memory(scope, agent, used),
+      onRateLimit: agent === "claude" ? (i) => party?.claudeRateEvent(i) : undefined,
+      mcpServers: { team: talkTools(board, agent, seen, (r) => party?.report(scope, agent, r)), ...(library && { library: libraryTools(library, agent) }), ...(atlas && { atlas: atlasTools(atlas, scope, agent) }) },
       ...(provider && { model: provider.model, env: provider.env }),
       onToolUse: (name, input) => {
         if (name.startsWith("mcp__team__") || name === "mcp__library__list" || name === "mcp__library__read" || name === "mcp__atlas__list" || name === "mcp__atlas__read") return;
@@ -100,6 +104,8 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
     const t = await codex.thread({
       cwd: dir,
       sandbox: readOnly ? "read-only" : "workspace-write",
+      effort: effortOf("codex") ?? "medium",
+      onUsage: (used) => party?.memory(scope, "codex", used),
       onItem(item) {
         if (item.type === "commandExecution") activity("codex", "Command", item.command);
         if (item.type === "fileChange") {

@@ -144,6 +144,37 @@
   .overview .goals .g-meta { grid-column: 1; font-size: 0.8125rem; color: var(--muted-foreground); }
   .overview .goals .ds-badge { grid-row: 1 / span 2; grid-column: 2; }
   .overview .error { margin: 0; color: var(--destructive); }
+  /* Party cards: one per agent, with plan left (HP), memory left (MP), reasoning and status */
+  .party { display: grid; grid-template-columns: repeat(auto-fit, minmax(14.5rem, 1fr)); gap: 0.75rem; padding: 0.75rem 1.5rem; border-bottom: 0.0625rem solid var(--border); }
+  .party:empty { display: none; }
+  .pc { display: grid; align-content: start; gap: 0.5rem; padding: 0.75rem 0.875rem; border-radius: var(--radius-lg, var(--radius-md)); background: var(--card, var(--background)); box-shadow: 0 0 0 0.5px var(--border); }
+  .pc.busy { box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 55%, transparent), 0 0 1.25rem -0.5rem var(--primary); }
+  .pc-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+  .pc-name { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+  .pc-acct { margin: 0; font-size: 0.75rem; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pc-bar { display: grid; gap: 0.25rem; }
+  .pc-bar .row { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.75rem; color: var(--muted-foreground); }
+  .pc-bar .row strong { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pc-track { height: 0.5rem; border-radius: 999px; background: var(--muted); overflow: hidden; }
+  .pc-fill { height: 100%; border-radius: inherit; }
+  .pc-fill.hp { background: oklch(0.72 0.16 150); box-shadow: 0 0 0.5rem oklch(0.72 0.16 150 / 0.6); }
+  .pc-fill.hp.low { background: oklch(0.8 0.15 80); box-shadow: 0 0 0.5rem oklch(0.8 0.15 80 / 0.6); }
+  .pc-fill.hp.out { background: var(--destructive); box-shadow: 0 0 0.5rem color-mix(in oklch, var(--destructive) 60%, transparent); }
+  .pc-fill.mp { background: oklch(0.7 0.14 250); box-shadow: 0 0 0.5rem oklch(0.7 0.14 250 / 0.6); }
+  .pc-fill.unknown { width: 100% !important; background: repeating-linear-gradient(90deg, var(--muted) 0 0.375rem, transparent 0.375rem 0.75rem); box-shadow: none; }
+  .pc-effort { display: grid; gap: 0.25rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+  .pc-effort legend { padding: 0; font-size: 0.75rem; color: var(--muted-foreground); }
+  .pc-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.125rem; padding: 0.125rem; border-radius: var(--radius-md); background: var(--muted); }
+  .pc-seg label { position: relative; display: flex; align-items: center; justify-content: center; min-height: 2.75rem; border-radius: calc(var(--radius-md) - 2px); font-size: 0.75rem; cursor: pointer; color: var(--muted-foreground); }
+  .pc-seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .pc-seg label:has(input:checked) { background: var(--card, var(--background)); color: var(--foreground); font-weight: 600; box-shadow: 0 0 0 0.5px var(--border); }
+  .pc-seg label:has(input:focus-visible) { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.0625rem; }
+  .pc-note { margin: 0; font-size: 0.75rem; color: var(--muted-foreground); }
+  .pc-status { display: grid; gap: 0.125rem; margin: 0; padding: 0.5rem 0.625rem; border-radius: var(--radius-md); background: var(--muted); font-size: 0.8125rem; list-style: none; }
+  .pc-status li { overflow-wrap: anywhere; }
+  .pc-status .k { color: var(--muted-foreground); }
+  @media (max-width: 760px) { .party { padding-inline: 1rem; } }
+
   /* Canvas */
   .canvas-view { flex: 1; min-height: 100vh; }
   .cv-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; cursor: grab; background-color: var(--background);
@@ -494,13 +525,14 @@
       <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" id="open-canvas">Canvas</button>
       <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" id="open-overview">Overview</button>
     </div>
-    <div class="team" role="status" aria-label="Team">
+    <div class="team sr-only" role="status" aria-label="Team">
       <span id="lead-state" class="ds-badge ds-badge-unknown">Lead: starting</span>
       <span id="claude-state" class="ds-badge ds-badge-outline">Claude: free</span>
       <span id="codex-state" class="ds-badge ds-badge-outline">Codex: free</span>
       <span id="openrouter-state" class="ds-badge ds-badge-outline" hidden>OpenRouter: free</span>
     </div>
   </header>
+  <section class="party" id="party" aria-label="Your team"></section>
 
   <div class="now" id="now" role="status" aria-live="polite">Starting up.</div>
 
@@ -774,6 +806,7 @@ let leadState = "idle";
 const NAMES = { lead: "Lead", claude: "Claude", codex: "Codex", openrouter: "OpenRouter" };
 // Workers: free, working on a task, or checking someone else's task.
 function setWorker(agent, state, task) {
+  queueParty();
   const b = $(agent + "-state");
   if (!b) return;
   b.hidden = false; // OpenRouter only appears once its key is set
@@ -786,6 +819,7 @@ function setWorker(agent, state, task) {
 }
 function setState(state) {
   leadState = state;
+  queueParty();
   // A pending approval outranks every other state: the Lead is blocked on you.
   const waiting = $("approvals").children.length > 0;
   const [label, cls] = waiting ? ["Lead: waiting for you", "ds-badge-warn"] : STATES[state] ?? [`Lead: ${state}`, "ds-badge-unknown"];
@@ -927,6 +961,7 @@ function switchTo(id) {
   for (const e of allEvents) if (!e.wp || e.wp === id) apply(e);
   renderSidebar();
   renderNow();
+  queueParty();
   if (typeof canvasOpen === "function" && view === "canvas") canvasOpen();
 }
 
@@ -945,12 +980,13 @@ new EventSource("/events").onmessage = (ev) => {
   if (seen.has(key)) return;
   seen.add(key);
   allEvents.push(e);
-  if (e.type === "workplaces") workplaceList = e.list;
+  if (e.type === "workplaces") { workplaceList = e.list; queueParty(); }
   if (e.type === "approval") openApprovals.set(e.id, e.wp);
   if (e.type === "approval-closed") openApprovals.delete(e.id);
   if (e.type === "board" && e.wp) planWaiting[e.wp] = e.goal?.status === "proposed";
   if (!workplaceList.some((w) => w.id === current) && workplaceList.length) { switchTo(workplaceList[0].id); return; }
   if (e.type === "library") { library = e; renderLibrary(); return; }
+  if (e.type === "party") { partyData = e; queueParty(); return; }
   if (e.type === "atlas") { atlasData = e; renderAtlas(); if (view === "overview") drawOverview(); return; }
   if (e.type === "settings") { renderSettings(e.settings); return; }
   if (!e.wp || e.wp === current) { apply(e); renderNow(); if (typeof canvasEvent === "function") canvasEvent(e); }
@@ -2003,6 +2039,112 @@ $("atlas-scope").addEventListener("change", (ev) => { atlasState.scope = ev.targ
 $("atlas-search").addEventListener("input", (ev) => { atlasState.query = ev.target.value; renderAtlas(); });
 $("atlas-new").addEventListener("click", () => drawAtlasEditor({ scope: atlasState.scope === "all" ? "global" : atlasState.scope, kind: "decisions", title: "", text: "" }));
 $("ov-atlas-open").addEventListener("click", () => overview && openAtlas(overview.id));
+
+// ---- Party cards ----
+var partyData = { plan: {}, memory: {}, reports: {} }; // var: drawn from code that can run before this line
+var partyQueued = false;
+function queueParty() {
+  if (partyQueued) return;
+  partyQueued = true;
+  requestAnimationFrame(() => { partyQueued = false; renderParty(); });
+}
+const PLAN_OF = { lead: "claude", claude: "claude", codex: "codex", openrouter: "openrouter" };
+const EFFORT_LABEL = { low: "Low", medium: "Med", high: "High", xhigh: "Max" };
+const untilLabel = (t) => {
+  if (!t) return "";
+  const m = Math.round((t - Date.now()) / 60000);
+  if (m <= 0) return "resets now";
+  if (m < 60) return `resets in ${m} min`;
+  if (m < 1440) return `resets in ${Math.round(m / 60)} h`;
+  return `resets ${new Date(t).toLocaleDateString(undefined, { weekday: "short" })}`;
+};
+
+function bar(kind, label, left, detail, title) {
+  const wrap = el("div", "pc-bar");
+  const row = el("div", "row");
+  const known = typeof left === "number";
+  row.append(el("span", "", label), el("strong", "", known ? `${left}% left` : detail));
+  const track = el("div", "pc-track");
+  track.setAttribute("role", "meter");
+  track.setAttribute("aria-label", `${label} left`);
+  if (known) { track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); track.setAttribute("aria-valuenow", String(left)); }
+  else track.setAttribute("aria-valuetext", detail);
+  const fill = el("div", `pc-fill ${kind}${!known ? " unknown" : kind === "hp" && left <= 10 ? " out" : kind === "hp" && left <= 30 ? " low" : ""}`);
+  fill.style.width = known ? `${left}%` : "100%";
+  track.append(fill);
+  wrap.append(row, track);
+  if (known && detail) wrap.append(el("span", "pc-note", detail));
+  if (title) wrap.title = title;
+  return wrap;
+}
+
+function renderParty() {
+  const box = $("party");
+  const here = workplaceList.find((w) => w.id === current);
+  if (!here) { box.replaceChildren(); return; }
+  const agents = ["lead", ...here.members];
+  box.replaceChildren(...agents.map((agent) => {
+    const w = agent === "lead" ? { state: leadState } : workers[agent] ?? { state: "idle" };
+    const busy = ["working", "checking"].includes(w.state);
+    const card = el("article", "pc" + (busy ? " busy" : ""));
+    card.setAttribute("aria-label", NAMES[agent]);
+
+    const head = el("div", "pc-head");
+    const [label, cls] = agent === "lead"
+      ? (STATES[w.state] ?? [w.state, "ds-badge-unknown"]).map((x, i) => (i === 0 ? String(x).replace(/^Lead: /, "") : x))
+      : w.state === "working" ? [`task ${w.task}`, "ds-badge-warn"]
+      : w.state === "checking" ? [`checking ${w.task}`, "ds-badge-primary"]
+      : w.state === "unavailable" ? ["out of usage", "ds-badge-danger"] : ["free", "ds-badge-outline"];
+    head.append(el("h2", "pc-name", NAMES[agent]), el("span", "ds-badge " + cls, label));
+    const plan = partyData.plan[PLAN_OF[agent]];
+    card.append(head, el("p", "pc-acct", plan?.account ?? { lead: "Claude", claude: "Claude", codex: "ChatGPT", openrouter: "OpenRouter" }[agent]));
+
+    // HP: the most-used window decides how much is left.
+    const windows = (plan?.windows ?? []).filter((x) => typeof x.used === "number");
+    const worst = windows.sort((a, b) => b.used - a.used)[0];
+    card.append(bar("hp", "Plan", worst ? 100 - worst.used : null,
+      worst ? `${worst.label}${worst.resetsAt ? " · " + untilLabel(worst.resetsAt) : ""}` : plan?.note ? "not reported" : "checking…",
+      windows.map((x) => `${x.label}: ${100 - x.used}% left${x.resetsAt ? ", " + untilLabel(x.resetsAt) : ""}`).join("\n") || plan?.note || ""));
+
+    // MP: how full the conversation is.
+    const mem = partyData.memory[`${current}|${agent}`];
+    card.append(bar("mp", "Memory", mem ? 100 - mem.used : null, mem ? "" : agent === "lead" ? "after its next reply" : "when it works"));
+
+    // Reasoning: how hard it thinks.
+    if (agent === "openrouter") card.append(el("p", "pc-note", "Reasoning: set by the model"));
+    else {
+      const fs = el("fieldset", "pc-effort");
+      fs.append(el("legend", "", "Reasoning"));
+      const seg = el("div", "pc-seg");
+      for (const level of ["low", "medium", "high", "xhigh"]) {
+        const l = el("label");
+        const r = el("input");
+        r.type = "radio";
+        r.name = `effort-${current}-${agent}`;
+        r.value = level;
+        r.checked = here.effort?.[agent] === level;
+        r.addEventListener("change", () => post("/overview/update", { wp: current, effort: { [agent]: level } }));
+        l.append(r, EFFORT_LABEL[level]);
+        if (level === "xhigh") l.title = "Extra high";
+        seg.append(l);
+      }
+      fs.append(seg);
+      card.append(fs);
+    }
+
+    // What it said about its work: rough time, who it needs, what it waits on.
+    const rep = busy || agent === "lead" ? partyData.reports[`${current}|${agent}`] : null;
+    if (rep && (rep.eta || rep.needs || rep.waiting)) {
+      const ul = el("ul", "pc-status");
+      const line = (k, v) => { const li = el("li"); li.append(el("span", "k", k + " "), v); return li; };
+      if (rep.eta) ul.append(line("Time:", rep.eta));
+      if (rep.needs) ul.append(line("Needs:", rep.needs));
+      if (rep.waiting) ul.append(line("Waiting on:", rep.waiting));
+      card.append(ul);
+    }
+    return card;
+  }));
+}
 </script>
 <script src="/canvas.js"></script>
 </body>

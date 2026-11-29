@@ -6,9 +6,9 @@ import { TASK_STATUSES } from "./board.mjs";
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 
-export const BOARD_TOOL_NAMES = ["propose_plan", "update_task", "finish_goal", "assign_task", "accept_task", "reject_task", "ask_several", "team_say"].map((n) => `mcp__board__${n}`);
+export const BOARD_TOOL_NAMES = ["propose_plan", "update_task", "finish_goal", "assign_task", "accept_task", "reject_task", "ask_several", "team_say", "set_status"].map((n) => `mcp__board__${n}`);
 
-export function boardTools(board, team, askSeveral, onGoalDone) {
+export function boardTools(board, team, askSeveral, onGoalDone, onStatus) {
   return createSdkMcpServer({
     name: "board",
     version: "1.0.0",
@@ -67,6 +67,19 @@ export function boardTools(board, team, askSeveral, onGoalDone) {
           board.setGoalStatus("done");
           try { onGoalDone?.(goal, tasks, evidence); } catch {} // a record in the Atlas; never blocks finishing
           return text(`Goal marked done. Tell the user what was achieved. Evidence recorded: ${evidence}`);
+        },
+      ),
+      tool(
+        "set_status",
+        "Tell the user, on your card, how your current work stands: a rough time, who you need (a teammate or the user, or nobody), and what you're waiting on.",
+        {
+          eta: z.string().describe("Rough time, like 'about 5 minutes' or 'a few seconds'."),
+          needs: z.string().optional().describe("Who you need: 'the user', a teammate, or leave empty."),
+          waiting: z.string().optional().describe("What you're waiting on, or leave empty."),
+        },
+        async ({ eta, needs, waiting }) => {
+          onStatus?.({ eta, needs, waiting });
+          return text("Shown on your card.");
         },
       ),
       tool(

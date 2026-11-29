@@ -4,7 +4,7 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { boardTools, BOARD_TOOL_NAMES } from "./board-tools.mjs";
 import { libraryTools, LIBRARY_TOOL_NAMES } from "./library-tools.mjs";
 import { atlasTools, ATLAS_TOOL_NAMES } from "./atlas-tools.mjs";
-import { subscriptionEnv } from "./claude.mjs";
+import { subscriptionEnv, contextTokens } from "./claude.mjs";
 
 const LEAD_PROMPT = (cwd, team, guide) => `You are the Lead in Trident, the user's personal multi-agent workspace. You own the user's goal.
 The user is not a programmer: be concise and plain-spoken, no jargon.
@@ -19,6 +19,7 @@ Your team:
 - On a [team] message, decide right away: accept_task (merges it into the workspace) when the cross-check passes and the result fits the goal; otherwise reject_task with specific feedback. A failed cross-check usually means reject, unless you can see the checker is wrong; say why.
 - Assign independent tasks together. A task whose depends_on tasks are not done yet cannot be assigned. After assigning, end your turn; never wait, sleep or poll.
 - When every task is done, check the "Done when" statement for real in your working folder (run it, open it, test it), then call finish_goal with how you checked, and tell the user the result in two or three sentences.
+Status: when something will take a while, or you need the user or are waiting on someone, call set_status (rough time, who you need, what you're waiting on).
 Team talk: your workers can message each other and you while they work. Recent talk appears in your [state] block, and you can reply with team_say.
 
 Comparing models:
@@ -34,7 +35,7 @@ ${guide}`;
 // Tools that only read are allowed without asking.
 const READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite"];
 
-export function startLead({ cwd, emit, gate, board, team, askSeveral, library, atlas, scope, brief: getBrief = () => "" }) {
+export function startLead({ cwd, emit, gate, board, team, askSeveral, library, atlas, scope, party, effort, brief: getBrief = () => "" }) {
   const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? ""));
   let toldBrief = brief(); // what the Lead was last told about the project's rules and knowledge
   const inbox = [];
@@ -58,7 +59,7 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
       // Keep Trident isolated from the user's global Claude Code plugins and hooks (they cost ~100s per start).
       settingSources: [],
       mcpServers: {
-        board: boardTools(board, team, askSeveral, (goal, tasks, evidence) => atlas?.recordGoal(scope, goal, tasks, evidence)),
+        board: boardTools(board, team, askSeveral, (goal, tasks, evidence) => atlas?.recordGoal(scope, goal, tasks, evidence), (r) => party?.report(scope, "lead", r)),
         ...(library && { library: libraryTools(library, "lead") }),
         ...(atlas && { atlas: atlasTools(atlas, scope, "lead") }),
       },
@@ -66,6 +67,7 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
       // Board tools only change Trident's own board, so they never need approval.
       allowedTools: [...READ_ONLY_TOOLS, ...BOARD_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : []), ...(atlas ? ATLAS_TOOL_NAMES : [])],
       includePartialMessages: true,
+      ...(effort && { effort }),
       systemPrompt: { type: "preset", preset: "claude_code", append: LEAD_PROMPT(cwd, team, library?.guide() ?? "") + toldBrief },
       canUseTool: async (toolName, input, { signal }) => gate.request({ agent: "lead", toolName, input, signal }),
     },
@@ -81,7 +83,18 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
     emit({ type: "status", agent: "lead", state: "stopped" });
   })();
 
+  let context = 0; // tokens the latest request carried
+  let usageAsked = 0;
+  async function askUsage() {
+    // The plan limits, at most every five minutes (experimental in the SDK, so failures are ignored).
+    if (!party || Date.now() - usageAsked < 5 * 60 * 1000) return;
+    usageAsked = Date.now();
+    try { party.claudeUsage(await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })); } catch {}
+  }
+
   function handle(m) {
+    if (m.type === "rate_limit_event") party?.claudeRateEvent(m.rate_limit_info);
+    if (m.type === "assistant") context = contextTokens(m.message.usage) || context;
     if (m.type === "system" && m.subtype === "init") {
       // init arrives while the first message is being handled, so keep the working state.
       emit({ type: "status", agent: "lead", state: busy ? "working" : "idle", model: m.model });
@@ -98,6 +111,10 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
       }
     } else if (m.type === "result") {
       busy = false;
+      const windowSize = Math.max(0, ...Object.values(m.modelUsage ?? {}).map((u) => u.contextWindow ?? 0));
+      if (windowSize && context) party?.memory(scope, "lead", (context / windowSize) * 100);
+      party?.clearReport(scope, "lead");
+      askUsage();
       emit({ type: "status", agent: "lead", state: "idle", ok: m.subtype === "success", ms: m.duration_ms });
     }
   }
@@ -114,6 +131,8 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
       wake?.();
     },
     interrupt: () => q.interrupt(),
+    // Change how hard the Lead thinks, from its next turn.
+    setEffort: (level) => q.applyFlagSettings({ effortLevel: level }).catch(() => {}),
     // Ending the input stream lets the Lead's Claude process exit (used when a workplace is removed).
     close() {
       closed = true;

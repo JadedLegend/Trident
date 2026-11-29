@@ -26,7 +26,7 @@ function plainError(msg) {
   return { text: msg.split("\n")[0].slice(0, 200), outOfUsage: false };
 }
 
-export function startCodex({ emit }) {
+export function startCodex({ emit, onRateLimits }) {
   let unavailable = null; // { until, reason } while Codex is out of usage
   let proc = null;
   let ready = null;
@@ -48,6 +48,8 @@ export function startCodex({ emit }) {
     ready = (async () => {
       await request("initialize", { clientInfo: { name: "trident", title: "Trident", version: "0.3" }, capabilities: null });
       send({ method: "initialized" });
+      // How much of the ChatGPT plan is used; later changes arrive as account/rateLimits/updated.
+      request("account/rateLimits/read").then((r) => onRateLimits?.(r?.rateLimits)).catch(() => {});
     })();
     return ready;
   }
@@ -79,10 +81,11 @@ export function startCodex({ emit }) {
       return;
     }
     if (h) h.onEvent?.(m.method, m.params);
+    else if (m.method === "account/rateLimits/updated") onRateLimits?.(m.params?.rateLimits);
   }
 
   // One conversation with Codex. `run(text)` resolves with Codex's final message for that turn.
-  async function thread({ cwd, sandbox = "workspace-write", onRequest, onItem }) {
+  async function thread({ cwd, sandbox = "workspace-write", onRequest, onItem, onUsage, effort = "medium" }) {
     await (ready ?? start());
     const { thread } = await request("thread/start", { cwd, sandbox, approvalPolicy: "untrusted", approvalsReviewer: "user", ephemeral: true });
     let finish = null;
@@ -93,6 +96,8 @@ export function startCodex({ emit }) {
       onExit: () => finish?.reject(new Error("Codex stopped")),
       onEvent(method, params) {
         if (method === "error") lastError = params.error?.message ?? "";
+        // How full this conversation is: the last request's tokens against the model's window.
+        if (method === "thread/tokenUsage/updated" && params.tokenUsage?.modelContextWindow) onUsage?.((params.tokenUsage.last.totalTokens / params.tokenUsage.modelContextWindow) * 100);
         if (method === "item/completed") {
           if (params.item.type === "agentMessage") last = params.item.text;
           onItem?.(params.item);
@@ -117,7 +122,7 @@ export function startCodex({ emit }) {
       async run(text, { outputSchema } = {}) {
         last = "";
         const done = new Promise((resolve, reject) => (finish = { resolve, reject }));
-        await request("turn/start", { threadId: thread.id, effort: "medium", outputSchema: outputSchema ?? null, input: [{ type: "text", text, text_elements: [] }] });
+        await request("turn/start", { threadId: thread.id, effort, outputSchema: outputSchema ?? null, input: [{ type: "text", text, text_elements: [] }] });
         return done;
       },
       interrupt: (turnId) => request("turn/interrupt", { threadId: thread.id, turnId }).catch(() => {}),
@@ -134,5 +139,13 @@ export function startCodex({ emit }) {
     return unavailable?.reason ?? null;
   }
 
-  return { thread, unavailableReason, stop: () => proc?.kill() };
+  // Ask for the plan limits now (starts Codex if it isn't running yet).
+  async function refreshUsage() {
+    try {
+      await (ready ?? start());
+      onRateLimits?.((await request("account/rateLimits/read"))?.rateLimits);
+    } catch {}
+  }
+
+  return { thread, unavailableReason, refreshUsage, stop: () => proc?.kill() };
 }

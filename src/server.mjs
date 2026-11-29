@@ -18,6 +18,7 @@ import { join, dirname, resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGate } from "./gate.mjs";
 import { startCodex } from "./codex.mjs";
+import { openParty } from "./party.mjs";
 import { openRouterConfig } from "./openrouter.mjs";
 import { openWorkplaces } from "./workplaces.mjs";
 import { openLibrary } from "./library.mjs";
@@ -47,11 +48,17 @@ function emit(event) {
 
 const gate = createGate({ rulesFile: join(dataDir, "rules.json"), emit });
 const openrouter = openRouterConfig(); // null until OPENROUTER_API_KEY is set
-const codex = startCodex({ emit });
+const party = openParty({ emit, openrouter });
+const codex = startCodex({ emit, onRateLimits: (r) => party.codexUsage(r) });
 const library = openLibrary({ dir: join(root, "library"), emit });
 const settings = openSettings({ file: join(dataDir, "settings.json"), emit });
 const atlas = openAtlas({ dir: join(root, "atlas"), emit });
-const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, atlas, settings });
+const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, atlas, party, settings });
+// Plan usage for the party cards: Codex and OpenRouter at start and every ten minutes (Claude reports through its Lead).
+const refreshPlans = () => { codex.refreshUsage(); party.openrouterUsage(); };
+refreshPlans();
+setInterval(refreshPlans, 10 * 60 * 1000).unref();
+party.changed();
 atlas.changed();
 library.changed();
 settings.announce();

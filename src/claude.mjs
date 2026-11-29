@@ -10,7 +10,10 @@ export function subscriptionEnv() {
   return env;
 }
 
-export function claudeSession({ cwd, instructions, allowedTools, canUseTool, onToolUse, model, env, mcpServers = {} }) {
+// Tokens one request sent to the model, counting cached parts: the conversation's current size.
+export const contextTokens = (u) => (u ? (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0) : 0);
+
+export function claudeSession({ cwd, instructions, allowedTools, canUseTool, onToolUse, model, env, mcpServers = {}, effort, onMemory, onRateLimit }) {
   const inbox = [];
   let wake = null;
   let waiting = null; // the run() currently waiting for a reply
@@ -34,16 +37,22 @@ export function claudeSession({ cwd, instructions, allowedTools, canUseTool, onT
       systemPrompt: { type: "preset", preset: "claude_code", append: instructions },
       canUseTool,
       ...(model && { model }),
+      ...(effort && { effort }),
       env: env ?? subscriptionEnv(),
     },
   });
 
   (async () => {
     try {
+      let context = 0; // tokens the latest request carried: how full the conversation is
       for await (const m of q) {
+        if (m.type === "rate_limit_event") onRateLimit?.(m.rate_limit_info);
         if (m.type === "assistant") {
+          context = contextTokens(m.message.usage) || context;
           for (const b of m.message.content) if (b.type === "tool_use") onToolUse?.(b.name, b.input);
         } else if (m.type === "result") {
+          const windowSize = Math.max(0, ...Object.values(m.modelUsage ?? {}).map((u) => u.contextWindow ?? 0));
+          if (windowSize && context) onMemory?.((context / windowSize) * 100);
           const w = waiting;
           waiting = null;
           // An API failure (bad key, no credit) can arrive as a "success" result with is_error set.

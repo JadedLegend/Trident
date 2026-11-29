@@ -13,10 +13,13 @@ import { ensureRepo } from "./git.mjs";
 import { startCompare } from "./compare.mjs";
 import { projectBrief, saveKnowledge, listKnowledge, scanFolder } from "./project-setup.mjs";
 import { NAMES } from "./team.mjs";
+import { EFFORTS } from "./party.mjs";
 
 const KNOWN_WORKERS = ["claude", "codex", "openrouter"];
+// How hard each agent thinks until the user changes it on its card. Claude's default is high; Codex ran at medium before.
+const DEFAULT_EFFORT = { lead: "high", claude: "high", codex: "medium" };
 
-export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, atlas, settings }) {
+export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, atlas, party, settings }) {
   const listFile = join(dataDir, "workplaces.json");
   let list = [];
   try { list = JSON.parse(readFileSync(listFile, "utf8")); } catch {}
@@ -56,11 +59,13 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       library,
       atlas,
       scope: w.id,
+      party,
+      effortOf: (a) => w.effort?.[a] ?? DEFAULT_EFFORT[a] ?? null,
       settings,
       brief,
       tellLead: (text) => lead.send(text),
     });
-    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, atlas, scope: w.id, brief });
+    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, atlas, scope: w.id, party, effort: w.effort?.lead ?? DEFAULT_EFFORT.lead, brief });
 
     board.changed();
     for (const m of board.recentTalk(50)) emitWp({ type: "talk", ...m }); // put earlier team talk on screen
@@ -72,7 +77,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
   }
 
   // What the screen needs to draw the sidebar.
-  const summary = (w) => ({ id: w.id, name: w.name, folder: w.folder, members: live.get(w.id)?.team.workers ?? w.members });
+  const summary = (w) => ({ id: w.id, name: w.name, folder: w.folder, members: live.get(w.id)?.team.workers ?? w.members, effort: { ...DEFAULT_EFFORT, ...w.effort } });
   const announce = () => emit({ type: "workplaces", list: list.map(summary) });
 
   // Check a folder a person typed, and explain any problem in plain words.
@@ -169,7 +174,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     };
   }
 
-  function update(id, { rules, members, name }) {
+  function update(id, { rules, members, name, effort }) {
     const w = entry(id);
     if (!w || !live.get(id)) return { error: "That workplace doesn't exist." };
     if (name !== undefined) {
@@ -177,6 +182,14 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       if (!n) return { error: "Give the workplace a name." };
       if (list.some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase())) return { error: `There's already a workplace called "${n}".` };
       w.name = n;
+    }
+    if (effort && typeof effort === "object") {
+      // How hard an agent thinks. The Lead changes from its next turn; workers from their next task.
+      for (const [agent, level] of Object.entries(effort)) {
+        if (!["lead", "claude", "codex"].includes(agent) || !EFFORTS.includes(level)) return { error: "Pick low, medium, high or xhigh for the Lead, Claude or Codex." };
+        w.effort = { ...w.effort, [agent]: level };
+        if (agent === "lead") live.get(id).lead.setEffort(level);
+      }
     }
     if (rules !== undefined) {
       w.rules = (Array.isArray(rules) ? rules : []).map((r) => String(r).trim().slice(0, 500)).filter(Boolean).slice(0, 50);
