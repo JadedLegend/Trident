@@ -29,6 +29,8 @@ export function openBoard(file, emit) {
   db.exec(`CREATE TABLE IF NOT EXISTS talk (
     id INTEGER PRIMARY KEY, from_who TEXT NOT NULL, to_who TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT 'note', text TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+  // A label on each message (idea, feedback, question, blocker, fyi). To "user" means only the user sees it.
+  if (!db.prepare(`PRAGMA table_info(talk)`).all().some((c) => c.name === "label")) db.exec(`ALTER TABLE talk ADD COLUMN label TEXT NOT NULL DEFAULT ''`);
   // Worker sessions do not survive a restart, so unfinished work is marked as stopped.
   db.prepare(`UPDATE tasks SET status = 'blocked', note = 'Stopped when Trident restarted. Assign it again.' WHERE status = 'working' AND owner != 'lead'`).run();
 
@@ -105,19 +107,22 @@ export function openBoard(file, emit) {
   }
 
   // ---- Team talk ----
-  function say(from, to, text, kind = "note") {
+  function say(from, to, text, kind = "note", label = "") {
     const t = String(text ?? "").trim().slice(0, 2000);
     if (!t) return null;
-    const { lastInsertRowid } = db.prepare(`INSERT INTO talk (from_who, to_who, kind, text, created_at) VALUES (?, ?, ?, ?, ?)`).run(from, to ?? "", kind, t, now());
-    const msg = { id: Number(lastInsertRowid), from_who: from, to_who: to ?? "", kind, text: t, created_at: now() };
+    const { lastInsertRowid } = db.prepare(`INSERT INTO talk (from_who, to_who, kind, text, created_at, label) VALUES (?, ?, ?, ?, ?, ?)`).run(from, to ?? "", kind, t, now(), label ?? "");
+    const msg = { id: Number(lastInsertRowid), from_who: from, to_who: to ?? "", kind, label: label ?? "", text: t, created_at: now() };
     emit({ type: "talk", ...msg });
     return msg;
   }
   // Messages a participant can see (to everyone, or to them; not their own), newest last.
+  // Messages to "user" never appear here: only the user sees them.
   const talkFor = (who, limit = 10, afterId = 0) =>
     db.prepare(`SELECT * FROM talk WHERE id > ? AND from_who != ? AND (to_who = '' OR to_who = ?) ORDER BY id DESC LIMIT ?`)
       .all(afterId, who, who, limit).reverse();
-  const talkLine = (m) => `${m.kind === "warning" ? "WARNING " : ""}${m.from_who}${m.to_who ? ` → ${m.to_who}` : ""}: ${m.text}`;
+  const talkLine = (m) => `${m.kind === "warning" ? "WARNING " : ""}${m.label ? `[${m.label}] ` : ""}${m.from_who}${m.to_who ? ` → ${m.to_who}` : ""}: ${m.text}`;
+  // Messages one participant sent another after `afterId` (for "did they read my last one yet?").
+  const unreadFrom = (from, to, afterId = 0) => db.prepare(`SELECT id FROM talk WHERE id > ? AND from_who = ? AND to_who = ?`).all(afterId, from, to);
   const recentTalk = (limit = 50) => db.prepare(`SELECT * FROM talk ORDER BY id DESC LIMIT ?`).all(limit).reverse();
 
   // Recent goals for the workplace overview: newest first, with how many of their tasks are done.
@@ -128,5 +133,5 @@ export function openBoard(file, emit) {
       FROM goals g WHERE g.status != 'replaced' ORDER BY g.id DESC LIMIT ?`).all(limit);
   }
 
-  return { snapshot, goalHistory, close: () => db.close(), proposePlan, setGoalStatus, updateTask, task, stateBlock, changed, say, talkFor, talkLine, recentTalk };
+  return { snapshot, goalHistory, close: () => db.close(), proposePlan, setGoalStatus, updateTask, task, stateBlock, changed, say, talkFor, talkLine, unreadFrom, recentTalk };
 }

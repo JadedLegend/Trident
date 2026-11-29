@@ -9,11 +9,15 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
 - **A Lead that plans.** Ask for something and the Lead writes a plan: the goal, one checkable "Done when" line, and short tasks with an owner each. Nothing starts until you approve it.
 - **Workers from different vendors.** Claude, Codex, and any model on OpenRouter can take tasks. Each works in its own copy of the project (a git worktree), so they never trip over each other.
 - **Cross-checking.** When a worker finishes, a model from a *different* company reviews it. Different models have different blind spots, which is the point.
-- **Team talk.** Agents can message each other and the Lead while they work. Messages never interrupt anyone; they're read the next time an agent looks, so nobody gets stuck waiting.
+- **Team talk.** Agents talk to the whole team by default, name one teammate, or send something "just for you" that only you see (it appears in your chat). Every message has a label: idea, feedback, question, blocker or FYI.
+  - **Cross-talk** (Quiet, Normal, Lively, above Team talk) decides which labels get answers and how much the team may talk before checking in with you.
+  - A busy teammate sees a message when they next look. If an earlier message is still unread and it matters now, the sender can **steer** it into their running work (blockers and questions; once per 10 minutes).
+  - Codex can receive messages but can't send them yet.
 - **Workplaces.** Separate studios, each with its own folder, team, board and chat. Removing one keeps its files.
 - **Project setup.** A new workplace can start fresh, open a folder you already have (Browse picks it), or copy a project from its link.
   - Trident looks inside the folder and says what it found: git history, CLAUDE.md or AGENTS.md, the framework and how it starts.
   - You can add rules and knowledge files (notes, briefs, PDFs, images). Every agent in that workplace follows the rules and can read the files.
+- **Party cards.** One card per agent: its account, plan left, memory left, a reasoning setting, and what it says about its work (time, who it needs, what it waits on).
 - **Overview.** Each workplace has an Overview page with tabs for Team, Rules, Knowledge, Folder and Goals. Change any of them later; rule and knowledge changes reach the agents from their next message or task.
 - **The Atlas.** Each workplace has its own Atlas of short pages (requirements, goals, decisions, problems, sessions, insights), plus a Global one for everything else.
   - When a goal is finished, Trident writes down what was done.
@@ -94,11 +98,7 @@ Not there yet:
 
 Today Trident is a working base: a Lead and its workers, a Library, separate workplaces, and one chat with the Lead in each. The goal is closer to Band's rooms and agents, plus PandaOS's Atlas and Canvas, with its own twists. Full notes: [docs/ideas-room.md](docs/ideas-room.md).
 
-- **Party cards.** One card per AI across the top, each with its own account, showing how much of its plan and conversation memory is left, and a reasoning slider (low to xhigh).
-- **A shared room.** Agents talk to the whole team by default, and mark a message "just for you" when it's only your business.
-- **A cross-talk setting.** Turn the agents' discussion, feedback and brainstorming up or down. Each message is labelled (idea, feedback, question, blocker, FYI, for you), and the setting decides which labels get a reply.
-- **Status on every reply.** Each agent says roughly how long it will take, who it needs, and what it's waiting on, so nobody sits idle without you knowing why.
-- **Steering.** An agent can push an important message into another agent's running task, within limits so they don't keep interrupting each other.
+- **One room with everyone.** Talk to all the agents yourself, not only through the Lead, and let Codex send team messages too.
 - **Models and keys in the app.** Add agents, pick models, and enter keys from the interface.
 - **More for the Canvas:** a terminal card, and a browser an agent can drive. See [docs/pandaos-canvas-atlas-setup.md](docs/pandaos-canvas-atlas-setup.md).
 

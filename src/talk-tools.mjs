@@ -1,32 +1,36 @@
 // Team talk tools for workers that run in the Claude harness (Claude and OpenRouter workers).
-// Talking never wakes anyone: a message waits until its reader next looks, so no one gets stuck waiting
-// and two agents cannot pull each other into an endless back-and-forth.
+//
+// Every message carries a label (idea, feedback, question, blocker, fyi). Messages go to the whole
+// team unless they name one teammate, or "user" for something only the user needs to see.
+// A message normally waits until its reader next looks. Two things can deliver it sooner:
+//   - the workplace's cross-talk setting can wake the Lead for labels that expect a reply
+//   - steering: a sender whose earlier message to a busy teammate is still unread can push it into
+//     that teammate's running task (see team.mjs talk()). Codex can receive but not send yet.
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 export const TALK_TOOL_NAMES = ["say", "read", "status"].map((n) => `mcp__team__${n}`);
+export const LABELS = ["idea", "feedback", "question", "blocker", "fyi"];
 
-// `who` is this participant's name ("claude", "codex", "openrouter" or "lead").
-// `seen` remembers the newest message this participant has already been shown.
-export function talkTools(board, who, seen, onStatus) {
+// The shape of a message, shared by the workers' "say" and the Lead's "team_say".
+export const SAY_SCHEMA = (recipients) => ({
+  text: z.string().describe("What you want to say, in plain words."),
+  label: z.enum(LABELS).describe("What kind of message: idea, feedback, question, blocker (you're stuck without it) or fyi (no reply needed)."),
+  to: z.enum([...recipients, "user"]).optional().describe("One teammate, 'user' for something only the user needs to see, or leave empty for the whole team."),
+  steer: z.boolean().optional().describe("Push it into a busy teammate's running task. Only after they left an earlier message from you unread, and only when it matters to what they're doing right now."),
+});
+export const SAY_HELP =
+  "Talk with your team in this workplace. By default everyone sees it; name a teammate for one person, or 'user' when only the user needs it. " +
+  "Only send something that adds what isn't said yet. Busy teammates see it when they next look.";
+
+// `who` is this participant's name ("claude", "openrouter"); `talk` is the team's delivery (team.mjs).
+export function talkTools(board, who, seen, { onStatus, talk } = {}) {
   return createSdkMcpServer({
     name: "team",
     version: "1.0.0",
     tools: [
-      tool(
-        "say",
-        "Send a message to your teammates in this workplace: a question, an update, a heads-up about a file you're changing, an idea. " +
-          "Leave 'to' empty to tell everyone. Nobody is interrupted; they see it the next time they read.",
-        {
-          text: z.string().describe("What you want to say, in plain words."),
-          to: z.enum(["lead", "claude", "codex", "openrouter"]).optional().describe("One teammate, or leave empty for everyone."),
-        },
-        async ({ text: t, to }) => {
-          if (to === who) return text("That's you. Pick a teammate, or leave 'to' empty for everyone.");
-          return text(board.say(who, to, t) ? "Sent." : "Nothing to send.");
-        },
-      ),
+      tool("say", SAY_HELP, SAY_SCHEMA(["lead", "claude", "codex", "openrouter"]), async (m) => text(await talk(who, m))),
       tool(
         "status",
         "Show on your card how your task stands: a rough time, who you need (a teammate or the user, or nobody), and what you're waiting on. Call it when you start, and again if that changes.",

@@ -45,7 +45,8 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
   async function* messages() {
     while (!closed) {
       while (inbox.length) {
-        yield { type: "user", message: { role: "user", content: inbox.shift() }, parent_tool_use_id: null };
+        const item = inbox.shift();
+        yield { type: "user", message: { role: "user", content: typeof item === "string" ? item : item.text }, parent_tool_use_id: null, ...(item.priority && { priority: item.priority }) };
       }
       await new Promise((r) => (wake = r));
     }
@@ -131,6 +132,13 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
       wake?.();
     },
     interrupt: () => q.interrupt(),
+    // A teammate's message into the turn that is running now. False when the Lead is idle.
+    steer(text) {
+      if (!busy) return false;
+      inbox.push({ text, priority: "next" });
+      wake?.();
+      return true;
+    },
     // Change how hard the Lead thinks, from its next turn.
     setEffort: (level) => q.applyFlagSettings({ effortLevel: level }).catch(() => {}),
     // Ending the input stream lets the Lead's Claude process exit (used when a workplace is removed).

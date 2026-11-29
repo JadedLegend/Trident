@@ -64,6 +64,8 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       settings,
       brief,
       tellLead: (text) => lead.send(text),
+      getLead: () => lead,
+      crosstalkOf: () => w.crosstalk ?? "normal",
     });
     lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, atlas, scope: w.id, party, effort: w.effort?.lead ?? DEFAULT_EFFORT.lead, brief });
 
@@ -77,7 +79,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
   }
 
   // What the screen needs to draw the sidebar.
-  const summary = (w) => ({ id: w.id, name: w.name, folder: w.folder, members: live.get(w.id)?.team.workers ?? w.members, effort: { ...DEFAULT_EFFORT, ...w.effort } });
+  const summary = (w) => ({ id: w.id, name: w.name, folder: w.folder, members: live.get(w.id)?.team.workers ?? w.members, effort: { ...DEFAULT_EFFORT, ...w.effort }, crosstalk: w.crosstalk ?? "normal" });
   const announce = () => emit({ type: "workplaces", list: list.map(summary) });
 
   // Check a folder a person typed, and explain any problem in plain words.
@@ -174,7 +176,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     };
   }
 
-  function update(id, { rules, members, name, effort }) {
+  function update(id, { rules, members, name, effort, crosstalk }) {
     const w = entry(id);
     if (!w || !live.get(id)) return { error: "That workplace doesn't exist." };
     if (name !== undefined) {
@@ -182,6 +184,10 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       if (!n) return { error: "Give the workplace a name." };
       if (list.some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase())) return { error: `There's already a workplace called "${n}".` };
       w.name = n;
+    }
+    if (crosstalk !== undefined) {
+      if (!["quiet", "normal", "lively"].includes(crosstalk)) return { error: "Cross-talk is quiet, normal or lively." };
+      w.crosstalk = crosstalk;
     }
     if (effort && typeof effort === "object") {
       // How hard an agent thinks. The Lead changes from its next turn; workers from their next task.

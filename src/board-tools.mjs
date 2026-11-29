@@ -2,6 +2,7 @@
 // so the Lead changes the board only through these, never by editing files.
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+import { SAY_SCHEMA, SAY_HELP } from "./talk-tools.mjs";
 import { TASK_STATUSES } from "./board.mjs";
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
@@ -84,12 +85,9 @@ export function boardTools(board, team, askSeveral, onGoalDone, onStatus) {
       ),
       tool(
         "team_say",
-        "Send a message to your workers in team talk: guidance, an answer to their question, a heads-up. Leave 'to' empty for everyone. They see it the next time they read.",
-        {
-          text: z.string(),
-          to: z.enum(["claude", "codex", "openrouter"]).optional(),
-        },
-        async ({ text: t, to }) => text(board.say("lead", to, t) ? "Sent." : "Nothing to send."),
+        SAY_HELP,
+        SAY_SCHEMA(["claude", "codex", "openrouter"]),
+        async (m) => text(await team.talk("lead", m)),
       ),
       tool(
         "ask_several",

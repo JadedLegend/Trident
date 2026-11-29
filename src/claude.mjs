@@ -21,7 +21,10 @@ export function claudeSession({ cwd, instructions, allowedTools, canUseTool, onT
 
   async function* messages() {
     while (!closed) {
-      while (inbox.length) yield { type: "user", message: { role: "user", content: inbox.shift() }, parent_tool_use_id: null };
+      while (inbox.length) {
+        const item = inbox.shift();
+        yield { type: "user", message: { role: "user", content: typeof item === "string" ? item : item.text }, parent_tool_use_id: null, ...(item.priority && { priority: item.priority }) };
+      }
       await new Promise((r) => (wake = r));
     }
   }
@@ -66,6 +69,13 @@ export function claudeSession({ cwd, instructions, allowedTools, canUseTool, onT
   })();
 
   return {
+    // Add a message to the turn that is running now (it is read at the next step). False when idle.
+    steer(text) {
+      if (!waiting) return false;
+      inbox.push({ text, priority: "next" });
+      wake?.();
+      return true;
+    },
     run(text) {
       return new Promise((resolve, reject) => {
         waiting = { resolve, reject };

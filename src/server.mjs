@@ -193,6 +193,7 @@ createServer(async (req, res) => {
         const text = String(data.text ?? "").trim();
         if (!text) return send(400, "empty");
         emitWp({ type: "message", agent: "you", text });
+        w.team.userSpoke();
         w.lead.send(text);
       } else if (req.url === "/plan/approve") {
         if (w.board.snapshot().goal?.status !== "proposed") return send(409, "no plan waiting");

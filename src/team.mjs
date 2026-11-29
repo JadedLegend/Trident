@@ -21,7 +21,7 @@ const VERDICT_SCHEMA = {
   additionalProperties: false,
 };
 
-export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, members, library, atlas, scope, party, effortOf = () => null, settings, brief: getBrief = () => "" }) {
+export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, getLead = () => null, crosstalkOf = () => "normal", members, library, atlas, scope, party, effortOf = () => null, settings, brief: getBrief = () => "" }) {
   const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? "")); // the project's rules and knowledge, read fresh
   const jobs = new Map(); // task num -> { worker, wt, session }
   const seen = new Map(); // participant -> newest team-talk message already shown to them
@@ -80,7 +80,7 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       ...(agent === "claude" && effortOf(agent) && { effort: effortOf(agent) }), // OpenRouter models don't all take an effort level
       onMemory: (used) => party?.memory(scope, agent, used),
       onRateLimit: agent === "claude" ? (i) => party?.claudeRateEvent(i) : undefined,
-      mcpServers: { team: talkTools(board, agent, seen, (r) => party?.report(scope, agent, r)), ...(library && { library: libraryTools(library, agent) }), ...(atlas && { atlas: atlasTools(atlas, scope, agent) }) },
+      mcpServers: { team: talkTools(board, agent, seen, { onStatus: (r) => party?.report(scope, agent, r), talk }), ...(library && { library: libraryTools(library, agent) }), ...(atlas && { atlas: atlasTools(atlas, scope, agent) }) },
       ...(provider && { model: provider.model, env: provider.env }),
       onToolUse: (name, input) => {
         if (name.startsWith("mcp__team__") || name === "mcp__library__list" || name === "mcp__library__read" || name === "mcp__atlas__list" || name === "mcp__atlas__read") return;
@@ -129,6 +129,7 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       },
     });
     return {
+      steer: (text) => t.steer(text),
       run: (text) => t.run(text),
       check: (text) => t.run(text, { outputSchema: VERDICT_SCHEMA }),
       close: t.close,
@@ -191,8 +192,70 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       return parseVerdict(checker === "codex" ? await reviewer.check(prompt) : await reviewer.run(prompt));
     } finally {
       reviewer.close();
-      status(checker, "idle");
+      // A checker may also have its own task running: show that again, not "free".
+      const own = runningJob(checker);
+      status(checker, own ? "working" : "idle", own?.[0]);
     }
+  }
+
+  // ---- Talking: labels, who sees what, waking the Lead, steering -----------------
+  // Which labels expect a reply, and how many agent messages may pass between two of the user's,
+  // for each cross-talk setting. Past the cap, agents are asked to bring it to the user instead.
+  const REPLY = { quiet: ["blocker", "question"], normal: ["blocker", "question", "feedback"], lively: ["blocker", "question", "feedback", "idea"] };
+  const CAP = { quiet: 6, normal: 12, lively: 24 };
+  const STEER_GAP = 10 * 60 * 1000;
+  let sinceUser = 0; // agent messages since the user last wrote
+  let capNoted = false;
+  const steeredAt = new Map(); // "from|to" -> time of the last steer
+  const who = (a) => (a === "lead" ? "the Lead" : WORKERS[a] ?? a);
+  const Who = (a) => who(a)[0].toUpperCase() + who(a).slice(1); // at the start of a sentence
+  // The running task of a worker, when a message can be steered into it right now.
+  const runningJob = (agent) => [...jobs.entries()].find(([, j]) => j.worker === agent && j.running);
+
+  async function talk(from, { text, label, to, steer }) {
+    if (to === from) return "That's you. Pick a teammate, 'user', or leave 'to' empty for the whole team.";
+    const level = REPLY[crosstalkOf()] ? crosstalkOf() : "normal";
+    if (to && to !== "user" && to !== "lead" && !WORKERS[to]) return `${to} isn't on this team. Use one of: lead, ${workers.join(", ")}.`;
+    if (to !== "user" && sinceUser >= CAP[level]) {
+      if (!capNoted) {
+        capNoted = true;
+        emit({ type: "message", agent: "team", text: `The team has sent ${sinceUser} messages to each other since your last message (cross-talk: ${level}). They'll bring anything else to you. Write here, or raise cross-talk, to let them talk more.` });
+      }
+      return `Not sent: the team has already talked ${sinceUser} times since the user last spoke. Bring what matters to the user (to: "user"), or carry on with your task.`;
+    }
+    // Was an earlier message from this sender to the same teammate still unread? (Steering needs one.)
+    const unreadBefore = to && to !== "user" ? board.unreadFrom(from, to, seen.get(to) ?? 0).length : 0;
+    const msg = board.say(from, to, text, "note", label);
+    if (!msg) return "Nothing to send.";
+    if (to === "user") return "Sent to the user only. Your teammates don't see it.";
+    sinceUser++;
+    const wantsReply = REPLY[level].includes(label);
+
+    // The Lead is always running: wake it for a message that expects a reply, when it's free.
+    const lead = getLead();
+    if ((!to || to === "lead") && from !== "lead" && wantsReply && lead && !lead.busy) {
+      tellLead(`[team talk] ${who(from)} sent a ${label} (see Recent team talk). Answer with team_say if you can add something; otherwise carry on.`);
+      return to ? "Sent. The Lead was free and will answer." : "Sent to the whole team. The Lead was free and will answer.";
+    }
+    if (!to) return "Sent to the whole team. Each teammate sees it when they next look.";
+
+    // One teammate: are they in the middle of something right now?
+    const job = to === "lead" ? null : runningJob(to);
+    const busyNow = to === "lead" ? !!lead?.busy : !!job;
+    const doing = to === "lead" ? "working" : job ? `busy on task ${job[0]}` : "";
+    if (!busyNow) return `Sent. ${Who(to)} isn't working on anything right now, so they'll see it when they next start.`;
+    if (!steer) return `Sent. ${Who(to)} is ${doing}; they'll see it when they next look. If it matters to what they're doing right now, send it again with steer: true.`;
+    if (!unreadBefore) return `Sent normally, not steered: steering needs an earlier message from you that ${who(to)} hasn't read yet. This one counts, so you can steer next time if it still matters.`;
+    if (!REPLY[level].includes(label) || label === "idea" && level !== "lively") return `Sent normally, not steered: at this cross-talk setting (${level}) only ${REPLY[level].join(", ")} can be steered.`;
+    const pair = `${from}|${to}`;
+    if (Date.now() - (steeredAt.get(pair) ?? 0) < STEER_GAP) return `Sent normally: you already steered ${who(to)} in the last 10 minutes.`;
+    const note = `[steered in by ${Who(from)}, ${label}] ${text}\nTake this into account in what you're doing now, then carry on.`;
+    const ok = to === "lead" ? lead.steer(note) : await job[1].session.steer?.(note);
+    if (!ok) return `Sent normally: ${who(to)} finished before it could be steered in.`;
+    steeredAt.set(pair, Date.now());
+    if (to !== "lead") seen.set(to, Math.max(seen.get(to) ?? 0, msg.id)); // already read, by being steered in
+    board.say("trident", "", `${Who(from)} steered a ${label} into ${who(to)}'s running work.`, "auto");
+    return `Steered into ${who(to)}'s running work.`;
   }
 
   // ---- One round: work, then cross-check, then report to the Lead ------------
@@ -204,7 +267,8 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
     const stale = () => jobs.get(num) !== job;
     try {
       status(worker, "working", num);
-      const summary = await job.session.run(withTalk(worker, message));
+      job.running = true; // a teammate can steer a message in only while this is true
+      const summary = await job.session.run(withTalk(worker, message)).finally(() => { job.running = false; });
       if (stale()) return; // cancelled while it was working
       status(worker, "idle");
       const { stat, diff } = changes(wt.dir, wt.base);
@@ -271,6 +335,12 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
   return {
     workers,
     names: WORKERS,
+    talk,
+    // The user wrote: the team may talk again up to the cross-talk cap.
+    userSpoke() {
+      sinceUser = 0;
+      capNoted = false;
+    },
     async assign(num, worker, instructions) {
       if (!WORKERS[worker]) return `Unknown worker "${worker}". Use one of: ${workers.join(", ")}.`;
       if (unavailable(worker)) return `${unavailable(worker)} Give this task to another worker, or ask the user whether to wait.`;

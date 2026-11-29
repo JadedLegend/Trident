@@ -457,13 +457,15 @@ function refreshLive() {
 const WHO = { you: "You", lead: "Lead", team: "Team", trident: "Trident" };
 
 function drawChat(log, mine) {
-  const msgs = mine.filter((e) => e.type === "message").slice(-60);
+  const msgs = mine.filter((e) => e.type === "message" || (e.type === "talk" && e.to_who === "user")).slice(-60);
   if (!msgs.length) { log.replaceChildren(el("p", "cv-hint", "Tell the Lead what you want to get done.")); return; }
   log.replaceChildren(...msgs.map((m) => {
-    const d = el("div", `cv-msg ${m.agent === "you" ? "you" : ""}`);
+    const forYou = m.type === "talk";
+    const who = forYou ? m.from_who : m.agent;
+    const d = el("div", `cv-msg ${who === "you" ? "you" : ""}${forYou ? " for-you" : ""}`);
     const p = el("p");
     p.innerHTML = md(m.text);
-    d.append(el("span", "cv-who", WHO[m.agent] ?? NAMES[m.agent] ?? m.agent), p);
+    d.append(el("span", "cv-who", forYou ? `${NAMES[who] ?? who} → just for you` : WHO[who] ?? NAMES[who] ?? who), p);
     return d;
   }));
 }
@@ -503,14 +505,17 @@ function drawGoal(log) {
 }
 
 function drawTalk(log, mine) {
-  const lines = mine.filter((e) => e.type === "talk").slice(-40);
+  const lines = mine.filter((e) => e.type === "talk" && e.to_who !== "user").slice(-40);
   if (!lines.length) { log.replaceChildren(el("p", "cv-hint", "Quiet so far.")); return; }
   log.replaceChildren(...lines.map((m) => {
     const who = TALK_NAMES[m.from_who] ?? m.from_who;
     const to = m.to_who ? ` → ${TALK_NAMES[m.to_who] ?? m.to_who}` : "";
     const p = el("p", "cv-line" + (m.kind === "auto" ? " auto" : ""));
     if (m.kind === "auto") p.textContent = `${who} ${m.text}`;
-    else p.append(el("strong", "", m.kind === "warning" ? "Heads up: " : `${who}${to}: `), m.text);
+    else {
+      if (m.label) p.append(el("span", "ds-badge " + (LABEL_BADGE[m.label] ?? "ds-badge-outline"), LABEL_NAMES[m.label] ?? m.label), " ");
+      p.append(el("strong", "", m.kind === "warning" ? "Heads up: " : `${who}${to}: `), m.text);
+    }
     return p;
   }));
 }

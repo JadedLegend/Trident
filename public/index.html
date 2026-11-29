@@ -36,6 +36,11 @@
   .talk .line { margin: 0; font-size: 0.875rem; line-height: 1.45; overflow-wrap: anywhere; }
   .talk .line .from { font-weight: 600; }
   .talk .line.auto { color: var(--muted-foreground); font-size: 0.8125rem; }
+  .talk .line .ds-badge, .msg .ds-badge { margin-right: 0.375rem; font-size: 0.6875rem; vertical-align: 0.0625rem; }
+  .crosstalk { display: grid; gap: 0.25rem; margin: 0 0 0.75rem; padding: 0; border: 0; min-width: 0; }
+  .crosstalk legend { padding: 0; font-size: 0.75rem; color: var(--muted-foreground); }
+  .pc-seg.three { grid-template-columns: repeat(3, 1fr); }
+  .msg.for-you { border-left: 0.1875rem solid var(--primary); padding-left: 0.75rem; }
   .talk .line.warning { padding: 0.5rem 0.75rem; border-radius: var(--radius-md); background: var(--muted); color: var(--primary); }
 
   /* This workplace: where its files live, and removing it */
@@ -200,6 +205,7 @@
   .cv-msg p { margin: 0; overflow-wrap: anywhere; }
   .cv-msg .cv-who { font-size: 0.75rem; font-weight: 600; color: var(--muted-foreground); }
   .cv-msg.you { padding: 0.5rem 0.75rem; border-radius: var(--radius-md); background: var(--muted); }
+  .cv-msg.for-you { padding-left: 0.625rem; border-left: 0.1875rem solid var(--primary); }
   .cv-compose { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 0.0625rem solid var(--border); }
   .cv-compose textarea { flex: 1; min-width: 0; min-height: 2.75rem; resize: none; }
   .cv-compose .ds-btn, .cv-url .ds-btn, .cv-log .ds-btn { min-height: 2.75rem; }
@@ -566,6 +572,14 @@
       </div>
       <div>
         <h2 class="ds-section-title">Team talk</h2>
+        <fieldset class="crosstalk" id="crosstalk">
+          <legend>Cross-talk</legend>
+          <div class="pc-seg three">
+            <label title="Only blockers and questions get answers"><input type="radio" name="crosstalk" value="quiet" />Quiet</label>
+            <label title="Blockers, questions and feedback get answers"><input type="radio" name="crosstalk" value="normal" />Normal</label>
+            <label title="Ideas get answers too, and the team can talk longer"><input type="radio" name="crosstalk" value="lively" />Lively</label>
+          </div>
+        </fieldset>
         <div id="talk" class="talk" aria-live="polite">
           <p class="empty" id="talk-empty">Quiet so far. Workers can message each other and the Lead here while they work.</p>
         </div>
@@ -772,12 +786,13 @@ function md(text) {
     .replace(/^#{1,4} (.+)$/gm, "<strong>$1</strong>");
 }
 
-function addMessage(who, text) {
+function addMessage(who, text, label) {
   $("empty")?.remove();
   const el = document.createElement("div");
-  el.className = "msg" + (who === "you" ? " you" : who === "team" ? " team-note" : "");
+  el.className = "msg" + (who === "you" ? " you" : who === "team" ? " team-note" : "") + (label ? " for-you" : "");
   el.innerHTML = `<span class="who"></span><p></p>`;
-  el.querySelector(".who").textContent = who === "you" ? "You" : who === "team" ? "Team" : "Lead";
+  el.querySelector(".who").textContent = who === "you" ? "You" : who === "team" ? "Team" : label ? `${NAMES[who] ?? who} → just for you` : NAMES[who] ?? "Lead";
+  if (label) el.querySelector(".who").prepend(Object.assign(document.createElement("span"), { className: "ds-badge ds-badge-outline", textContent: LABEL_NAMES[label] ?? label }));
   if (who === "you") el.querySelector("p").textContent = text;
   else el.querySelector("p").innerHTML = md(text);
   log.append(el);
@@ -962,6 +977,7 @@ function switchTo(id) {
   renderSidebar();
   renderNow();
   queueParty();
+  drawCrosstalk();
   if (typeof canvasOpen === "function" && view === "canvas") canvasOpen();
 }
 
@@ -980,7 +996,7 @@ new EventSource("/events").onmessage = (ev) => {
   if (seen.has(key)) return;
   seen.add(key);
   allEvents.push(e);
-  if (e.type === "workplaces") { workplaceList = e.list; queueParty(); }
+  if (e.type === "workplaces") { workplaceList = e.list; queueParty(); drawCrosstalk(); }
   if (e.type === "approval") openApprovals.set(e.id, e.wp);
   if (e.type === "approval-closed") openApprovals.delete(e.id);
   if (e.type === "board" && e.wp) planWaiting[e.wp] = e.goal?.status === "proposed";
@@ -1244,11 +1260,14 @@ function apply(e) {
   else if (e.type === "board") { lastBoard = e; renderBoard(e); }
   else if (e.type === "compare") addCompare(e);
   else if (e.type === "compare-answer") fillCompare(e);
+  else if (e.type === "talk" && e.to_who === "user") addMessage(e.from_who, e.text, e.label || "fyi");
   else if (e.type === "talk") addTalk(e);
 }
 
 // ---- Team talk ----
 const TALK_NAMES = { ...NAMES, trident: "Trident" };
+const LABEL_NAMES = { idea: "Idea", feedback: "Feedback", question: "Question", blocker: "Blocker", fyi: "FYI" };
+const LABEL_BADGE = { blocker: "ds-badge-danger", question: "ds-badge-warn", feedback: "ds-badge-verified", idea: "ds-badge-safe", fyi: "ds-badge-outline" };
 function addTalk(m) {
   $("talk-empty")?.remove();
   const box = $("talk");
@@ -1258,7 +1277,10 @@ function addTalk(m) {
   const who = TALK_NAMES[m.from_who] ?? m.from_who;
   const to = m.to_who ? ` → ${TALK_NAMES[m.to_who] ?? m.to_who}` : "";
   if (m.kind === "auto") line.textContent = `${who} ${m.text}`;
-  else line.append(el("span", "from", m.kind === "warning" ? "Heads up: " : `${who}${to}: `), m.text);
+  else {
+    if (m.label) line.append(el("span", "ds-badge " + (LABEL_BADGE[m.label] ?? "ds-badge-outline"), LABEL_NAMES[m.label] ?? m.label));
+    line.append(el("span", "from", m.kind === "warning" ? "Heads up: " : `${who}${to}: `), m.text);
+  }
   box.append(line);
   while (box.querySelectorAll(".line").length > 40) box.querySelector(".line").remove();
   box.scrollTop = box.scrollHeight;
@@ -2039,6 +2061,13 @@ $("atlas-scope").addEventListener("change", (ev) => { atlasState.scope = ev.targ
 $("atlas-search").addEventListener("input", (ev) => { atlasState.query = ev.target.value; renderAtlas(); });
 $("atlas-new").addEventListener("click", () => drawAtlasEditor({ scope: atlasState.scope === "all" ? "global" : atlasState.scope, kind: "decisions", title: "", text: "" }));
 $("ov-atlas-open").addEventListener("click", () => overview && openAtlas(overview.id));
+
+// ---- Cross-talk: how much the agents talk to each other ----
+function drawCrosstalk() {
+  const level = workplaceList.find((w) => w.id === current)?.crosstalk ?? "normal";
+  for (const r of document.querySelectorAll('#crosstalk input')) r.checked = r.value === level;
+}
+for (const r of document.querySelectorAll('#crosstalk input')) r.addEventListener("change", () => post("/overview/update", { wp: current, crosstalk: r.value }));
 
 // ---- Party cards ----
 var partyData = { plan: {}, memory: {}, reports: {} }; // var: drawn from code that can run before this line

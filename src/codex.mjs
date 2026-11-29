@@ -91,17 +91,20 @@ export function startCodex({ emit, onRateLimits }) {
     let finish = null;
     let last = "";
     let lastError = "";
+    let turnId = null; // the turn running now, so a teammate's message can be steered into it
     threads.set(thread.id, {
       onRequest,
       onExit: () => finish?.reject(new Error("Codex stopped")),
       onEvent(method, params) {
         if (method === "error") lastError = params.error?.message ?? "";
+        if (method === "turn/started") turnId = params.turn?.id ?? null;
         // How full this conversation is: the last request's tokens against the model's window.
         if (method === "thread/tokenUsage/updated" && params.tokenUsage?.modelContextWindow) onUsage?.((params.tokenUsage.last.totalTokens / params.tokenUsage.modelContextWindow) * 100);
         if (method === "item/completed") {
           if (params.item.type === "agentMessage") last = params.item.text;
           onItem?.(params.item);
         } else if (method === "turn/completed") {
+          turnId = null;
           const t = params.turn;
           if (t.status === "completed") finish?.resolve(last);
           else {
@@ -125,7 +128,20 @@ export function startCodex({ emit, onRateLimits }) {
         await request("turn/start", { threadId: thread.id, effort, outputSchema: outputSchema ?? null, input: [{ type: "text", text, text_elements: [] }] });
         return done;
       },
-      interrupt: (turnId) => request("turn/interrupt", { threadId: thread.id, turnId }).catch(() => {}),
+      interrupt: () => turnId && request("turn/interrupt", { threadId: thread.id, turnId }).catch(() => {}),
+      get busy() {
+        return !!turnId;
+      },
+      // Add a message to the turn that is running now. Returns false when no turn is running.
+      async steer(text) {
+        if (!turnId) return false;
+        try {
+          await request("turn/steer", { threadId: thread.id, expectedTurnId: turnId, input: [{ type: "text", text, text_elements: [] }] });
+          return true;
+        } catch {
+          return false;
+        }
+      },
       close: () => threads.delete(thread.id),
     };
   }
