@@ -402,8 +402,9 @@
   .models .ds-field { max-width: none; }
   .settings .wide-field { max-width: 28rem; }
   .settings .field-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-  .settings .field-row .ds-input { flex: 1 1 14rem; min-width: 0; }
+  .settings .field-row .ds-input { flex: 1 1 8rem; min-width: 0; }
   .settings .key-state { margin: 0; }
+  .settings .ds-input { min-height: 2.75rem; } /* fields match the 44px buttons beside them */
 
   @media (max-width: 760px) {
     .lib { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
@@ -746,7 +747,7 @@
   <div class="settings">
     <section aria-labelledby="set-models-title">
       <h2 class="ds-section-title" id="set-models-title">Models</h2>
-      <p class="hint">Workers switch from their next task, the Lead from its next message.</p>
+      <p class="hint">Applies from the next task or message.</p>
       <div class="models">
         <div class="ds-field"><label class="ds-label" for="model-lead">Lead</label><select class="ds-select ds-input" id="model-lead" data-agent="lead"><option value="">Default</option></select></div>
         <div class="ds-field"><label class="ds-label" for="model-claude">Claude</label><select class="ds-select ds-input" id="model-claude" data-agent="claude"><option value="">Default</option></select></div>
@@ -765,13 +766,13 @@
     </section>
     <section aria-labelledby="set-key-title">
       <h2 class="ds-section-title" id="set-key-title">OpenRouter key</h2>
-      <p class="hint">Checked with OpenRouter before it's kept. Stored in your Windows user settings, not in Trident's files.</p>
+      <p class="hint">Kept in Windows, never in Trident's files.</p>
       <div id="key-box"></div>
       <p class="saved" id="set-key-saved" role="status"></p>
     </section>
     <section aria-labelledby="set-agents-title">
       <h2 class="ds-section-title" id="set-agents-title">Agents working at once</h2>
-      <p class="hint">How many workers can work at the same moment in each workplace. Extra tasks wait in line and start by themselves. More at once is faster but uses more of your plans at once.</p>
+      <p class="hint">Per workplace. Extra tasks wait in line.</p>
       <div class="ds-field">
         <label class="ds-label" for="set-agents">Number of agents</label>
         <select class="ds-select ds-input" id="set-agents">
@@ -1243,11 +1244,11 @@ function renderSettings(s) {
 var modelLists = null;
 var keys = { openrouter: { set: false } };
 async function loadModels() {
-  if (modelLists) return;
+  if (modelLists && !Object.values(modelLists).some((l) => l.error)) return;
   $("set-models-saved").textContent = "Getting the model lists…";
   try {
     modelLists = await (await fetch("/models")).json();
-    $("set-models-saved").textContent = "";
+    $("set-models-saved").textContent = Object.values(modelLists).map((l) => l.error).filter(Boolean).join(" ");
   } catch {
     $("set-models-saved").textContent = "Couldn't get the model lists. Open Settings again to retry.";
   }
@@ -1278,19 +1279,19 @@ function orHint() {
   const hint = $("or-model-hint");
   if (!keys.openrouter.set) { hint.textContent = "Add an OpenRouter key below to use OpenRouter models."; return; }
   const m = (modelLists?.openrouter?.list ?? []).find((x) => x.id === $("model-openrouter").value.trim());
-  hint.textContent = m ? `${m.name}: $${m.in ?? "?"} in, $${m.out ?? "?"} out per million tokens.` : "Only models that can use tools are listed.";
+  hint.textContent = m ? `${m.name}: $${m.in ?? "?"} in, $${m.out ?? "?"} out per million tokens.` : "Lists models that can edit files.";
 }
 $("model-openrouter").addEventListener("input", orHint);
-async function saveModel(agent, id, label) {
+async function saveModel(agent, id, label, name) {
   const out = $("set-models-saved");
   out.classList.remove("bad");
   out.textContent = "Saving…";
   const res = await post("/settings", { models: { [agent]: id } });
-  if (res.ok) out.textContent = `Saved. ${label} now uses ${id || "the default model"}.`;
-  else { out.classList.add("bad"); out.textContent = await res.text(); renderModels(); }
+  if (res.ok) out.textContent = `Saved. ${label} now uses ${id ? name || id : "the default model"}.`;
+  else { out.classList.add("bad"); out.textContent = await res.text(); if (agent !== "openrouter") renderModels(); }
 }
 for (const sel of document.querySelectorAll(".models select")) {
-  sel.addEventListener("change", () => saveModel(sel.dataset.agent, sel.value, $(`model-${sel.dataset.agent}`).labels[0].textContent));
+  sel.addEventListener("change", () => saveModel(sel.dataset.agent, sel.value, sel.labels[0].textContent, sel.selectedOptions[0]?.textContent));
 }
 $("or-model-form").addEventListener("submit", (ev) => {
   ev.preventDefault();

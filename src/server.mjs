@@ -220,7 +220,8 @@ createServer(async (req, res) => {
       openrouter = next;
       announceKeys();
       party.openrouterUsage();
-      workplaces.providersChanged(had ? "The OpenRouter key was replaced." : "OpenRouter was added: its key works.");
+      // A replaced key changes no team (workers read the key when a task starts), so only a new one restarts workplaces.
+      if (!had) workplaces.providersChanged("OpenRouter was added: its key works.");
       send(204);
     } else if (req.method === "POST" && req.url === "/keys/openrouter/remove") {
       if (!openrouter) return send(204);

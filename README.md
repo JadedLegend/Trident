@@ -47,16 +47,11 @@ npm start
 
 Then open `http://127.0.0.1:4317`.
 
-### Adding OpenRouter (optional)
+### Models and the OpenRouter key
 
-Type your key yourself; Trident never asks for it:
+In **Settings**, pick the model for the Lead, Claude, Codex and OpenRouter. Each list comes from the service itself. Workers switch from their next task, and the Lead from its next message.
 
-```powershell
-setx OPENROUTER_API_KEY "your-key"
-setx OPENROUTER_MODEL "qwen/qwen3-coder"
-```
-
-Restart Trident afterwards. The model setting is optional (`qwen/qwen3-coder` is the default).
+To use OpenRouter, paste your key in **Settings → OpenRouter key**. Trident checks it with OpenRouter first and keeps it only if it works. It is stored in your Windows user settings (the same place `setx OPENROUTER_API_KEY` puts it), never in Trident's files, and the screen only ever shows its last four characters. Agents never ask for it. Idle workplaces restart to add or drop OpenRouter; the board and chat are kept.
 
 ## Where things live
 
@@ -87,7 +82,7 @@ You ──ask──▶ Lead ──plan──▶ you approve
 
 ## Status
 
-Early and personal. Working: planning, workers, cross-checks, team talk, workplaces with project setup, Ask several, approvals, the Library, and a Settings page (how many agents work at once, old Library versions).
+Early and personal. Working: planning, workers, cross-checks, team talk, workplaces with project setup, Ask several, approvals, the Library, and a Settings page (models for each agent, the OpenRouter key, how many agents work at once, old Library versions).
 
 Not there yet:
 
@@ -99,7 +94,7 @@ Not there yet:
 Today Trident is a working base: a Lead and its workers, a Library, separate workplaces, and one chat with the Lead in each. The goal is closer to Band's rooms and agents, plus PandaOS's Atlas and Canvas, with its own twists. Full notes: [docs/ideas-room.md](docs/ideas-room.md).
 
 - **One room with everyone.** Talk to all the agents yourself, not only through the Lead, and let Codex send team messages too.
-- **Models and keys in the app.** Add agents, pick models, and enter keys from the interface.
+- **More agents.** Add several OpenRouter agents, each with its own model.
 - **More for the Canvas:** a terminal card, and a browser an agent can drive. See [docs/pandaos-canvas-atlas-setup.md](docs/pandaos-canvas-atlas-setup.md).
 
 ## Privacy

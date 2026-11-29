@@ -192,7 +192,13 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
 
   async function crossCheck(checker, ctx, dir, summary, diff) {
     status(checker, "checking", ctx.task.num);
-    const reviewer = await open(checker, dir, { readOnly: true });
+    let reviewer;
+    try {
+      reviewer = await open(checker, dir, { readOnly: true });
+    } catch (err) {
+      status(checker, runningJob(checker) ? "working" : "idle"); // it never started checking
+      throw err;
+    }
     try {
       const prompt = checkPrompt(ctx, dir, summary, diff);
       return parseVerdict(checker === "codex" ? await reviewer.check(prompt) : await reviewer.run(prompt));
