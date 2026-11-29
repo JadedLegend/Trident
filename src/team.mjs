@@ -20,7 +20,8 @@ const VERDICT_SCHEMA = {
   additionalProperties: false,
 };
 
-export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, members, library, settings, brief = "" }) {
+export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, members, library, settings, brief: getBrief = () => "" }) {
+  const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? "")); // the project's rules and knowledge, read fresh
   const jobs = new Map(); // task num -> { worker, wt, session }
   const seen = new Map(); // participant -> newest team-talk message already shown to them
   const ALL = { claude: "Claude", codex: "Codex", ...(openrouter && { openrouter: `OpenRouter (${openrouter.model})` }) };
@@ -143,10 +144,11 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       `It is part of the goal "${goal.title}", which is done when: ${goal.done_when}`,
       `Work only inside ${dir}. It is your own copy of the project; other workers have their own.`,
       `Make the change, check that it works, then finish with a plain 2-4 sentence summary of what you changed and how you checked it. Do not commit; Trident does that.`,
-    ].filter(Boolean).join("\n") + brief;
+    ].filter(Boolean).join("\n") + brief();
   }
 
   function checkPrompt({ goal, task }, dir, summary, diff) {
+    const b = brief();
     const shown = diff.length > 60000 ? diff.slice(0, 60000) + "\n[diff cut short]" : diff;
     return [
       `You are cross-checking another agent's work. Do not change any files.`,
@@ -156,7 +158,7 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       `The worker says: ${summary || "(no summary)"}`,
       `The changes (git diff):\n\`\`\`diff\n${shown || "(no file changes)"}\n\`\`\``,
       `The changed project is in ${dir}. Read files there, and run checks if useful. Judge only this task: is it done correctly and completely, with nothing broken? Small style preferences are not failures.`,
-      brief && `Check it also follows the project's rules.${brief}`,
+      b && `Check it also follows the project's rules.${b}`,
       `Answer with JSON only: {"verdict": "pass" or "fail", "notes": "one to three plain sentences"}.`,
     ].filter(Boolean).join("\n\n");
   }

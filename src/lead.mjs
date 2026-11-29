@@ -32,7 +32,9 @@ ${guide}`;
 // Tools that only read are allowed without asking.
 const READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite"];
 
-export function startLead({ cwd, emit, gate, board, team, askSeveral, library, brief = "" }) {
+export function startLead({ cwd, emit, gate, board, team, askSeveral, library, brief: getBrief = () => "" }) {
+  const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? ""));
+  let toldBrief = brief(); // what the Lead was last told about the project's rules and knowledge
   const inbox = [];
   let wake = null;
   let closed = false;
@@ -58,7 +60,7 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, b
       // Board tools only change Trident's own board, so they never need approval.
       allowedTools: [...READ_ONLY_TOOLS, ...BOARD_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : [])],
       includePartialMessages: true,
-      systemPrompt: { type: "preset", preset: "claude_code", append: LEAD_PROMPT(cwd, team, library?.guide() ?? "") + brief },
+      systemPrompt: { type: "preset", preset: "claude_code", append: LEAD_PROMPT(cwd, team, library?.guide() ?? "") + toldBrief },
       canUseTool: async (toolName, input, { signal }) => gate.request({ agent: "lead", toolName, input, signal }),
     },
   });
@@ -96,7 +98,11 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, b
 
   return {
     send(text) {
-      inbox.push(`${board.stateBlock()}\n\n${text}`);
+      // When the user changed the project's rules or knowledge on the overview, say so once.
+      const now = brief();
+      const changed = now !== toldBrief ? `[project setup changed: this replaces what you were told before]${now || "\n\nAbout this project: no rules or knowledge files now."}\n\n` : "";
+      toldBrief = now;
+      inbox.push(`${changed}${board.stateBlock()}\n\n${text}`);
       busy = true;
       emit({ type: "status", agent: "lead", state: "working" });
       wake?.();

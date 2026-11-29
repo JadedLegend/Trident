@@ -2,7 +2,8 @@
 //   GET  /            the interface
 //   GET  /events      live updates for every workplace (server-sent events); replays history on connect
 //   POST /workplaces  { name, folder?, members?, mode?, rules?, knowledge? }   make a new workplace
-//   POST /folder/pick|scan|clone                    project setup: choose, check or copy a folder
+//   POST /overview/info|update|knowledge/add|knowledge/remove   a workplace's overview
+//   POST /folder/pick|scan|clone                   project setup: choose, check or copy a folder
 //   POST /message     { wp, text }                 send a message to that workplace's Lead
 //   POST /approval    { id, decision }             answer a pending approval
 //   POST /plan/approve { wp }                       approve the plan waiting on that workplace's board
@@ -94,6 +95,18 @@ createServer(async (req, res) => {
         const problem = workplaces.checkFolder(target, "new");
         r = problem ? { error: problem } : await cloneRepo(d.url, target);
       } else r = { error: "Unknown folder action." };
+      if (r.error) return send(400, r.error);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
+    } else if (req.method === "POST" && req.url.startsWith("/overview/")) {
+      // A workplace's overview: read it, change its name, team or rules, add or remove knowledge.
+      const d = await body(req);
+      const action = req.url.slice("/overview/".length);
+      const r =
+        action === "info" ? workplaces.info(d.wp) :
+        action === "update" ? workplaces.update(d.wp, d) :
+        action === "knowledge/add" ? workplaces.addKnowledge(d.wp, d.items) :
+        action === "knowledge/remove" ? workplaces.removeKnowledge(d.wp, d.name) :
+        { error: "Unknown overview action." };
       if (r.error) return send(400, r.error);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/workplaces/remove") {

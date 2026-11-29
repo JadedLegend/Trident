@@ -14,6 +14,7 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
 - **Project setup.** A new workplace can start fresh, open a folder you already have (Browse picks it), or copy a project from its link.
   - Trident looks inside the folder and says what it found: git history, CLAUDE.md or AGENTS.md, the framework and how it starts.
   - You can add rules and knowledge files (notes, briefs, PDFs, images). Every agent in that workplace follows the rules and can read the files.
+- **Overview.** Each workplace has an Overview page with tabs for Team, Rules, Knowledge, Folder and Goals. Change any of them later; rule and knowledge changes reach the agents from their next message or task.
 - **Ask several.** Put one question to several models and see their answers side by side.
 - **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
 - **Approvals.** Any risky command waits for you: allow once, deny, always allow, always deny.

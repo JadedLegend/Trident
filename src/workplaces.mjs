@@ -3,15 +3,16 @@
 //
 // The list lives in data/workplaces.json. The first workplace ("Main") keeps the original
 // data/ files and workspace folder, so nothing from before workplaces existed is lost.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync } from "node:fs";
-import { join, resolve, parse, isAbsolute, sep } from "node:path";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync, renameSync } from "node:fs";
+import { join, resolve, parse, isAbsolute, sep, basename } from "node:path";
 import { randomUUID } from "node:crypto";
 import { startLead } from "./lead.mjs";
 import { openBoard } from "./board.mjs";
 import { startTeam, worktreeRootFor } from "./team.mjs";
 import { ensureRepo } from "./git.mjs";
 import { startCompare } from "./compare.mjs";
-import { projectBrief, saveKnowledge } from "./project-setup.mjs";
+import { projectBrief, saveKnowledge, listKnowledge, scanFolder } from "./project-setup.mjs";
+import { NAMES } from "./team.mjs";
 
 const KNOWN_WORKERS = ["claude", "codex", "openrouter"];
 
@@ -27,12 +28,16 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
 
   const live = new Map(); // id -> running workplace
 
+  const wdataOf = (w) => (w.id === "main" ? dataDir : join(dataDir, "workplaces", w.id));
+  const knowledgeDirOf = (w) => join(wdataOf(w), "knowledge");
+
   function start(w) {
-    const wdata = w.id === "main" ? dataDir : join(dataDir, "workplaces", w.id);
+    const wdata = wdataOf(w);
     mkdirSync(wdata, { recursive: true });
     mkdirSync(w.folder, { recursive: true });
     ensureRepo(w.folder);
-    const brief = projectBrief({ folder: w.folder, rules: w.rules, knowledgeDir: join(wdata, "knowledge") });
+    // Read fresh each time, so rules and knowledge changed on the overview reach the next task.
+    const brief = () => projectBrief({ folder: w.folder, rules: w.rules, knowledgeDir: knowledgeDirOf(w) });
 
     const emitWp = (e) => emit({ ...e, wp: w.id });
     const gateWp = { request: (o) => gate.request({ ...o, wp: w.id }) };
@@ -100,7 +105,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       rules: (Array.isArray(rules) ? rules : []).map((r) => String(r).trim().slice(0, 500)).filter(Boolean).slice(0, 50),
       created_at: Date.now(),
     };
-    const kept = saveKnowledge(join(dataDir, "workplaces", id, "knowledge"), knowledge);
+    const kept = saveKnowledge(knowledgeDirOf(w), knowledge);
     if (kept.error) return { error: kept.error };
     list.push(w);
     save();
@@ -139,6 +144,83 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     return {};
   }
 
+  // ---- The overview: what a workplace is set up with, and changing it ----------------
+  const entry = (id) => list.find((x) => x.id === id);
+
+  function info(id) {
+    const w = entry(id);
+    const running = live.get(id);
+    if (!w || !running) return { error: "That workplace doesn't exist." };
+    const goal = running.board.snapshot().goal;
+    return {
+      id: w.id,
+      name: w.name,
+      folder: w.folder,
+      members: running.team.workers,
+      available: ["claude", "codex", ...(openrouter ? ["openrouter"] : [])],
+      rules: w.rules ?? [],
+      knowledge: listKnowledge(knowledgeDirOf(w)),
+      knowledgeDir: knowledgeDirOf(w),
+      scan: scanFolder(w.folder),
+      goals: running.board.goalHistory(),
+      busy: goal?.status === "active" || goal?.status === "proposed" || running.lead.busy,
+    };
+  }
+
+  function update(id, { rules, members, name }) {
+    const w = entry(id);
+    if (!w || !live.get(id)) return { error: "That workplace doesn't exist." };
+    if (name !== undefined) {
+      const n = String(name).trim().slice(0, 40);
+      if (!n) return { error: "Give the workplace a name." };
+      if (list.some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase())) return { error: `There's already a workplace called "${n}".` };
+      w.name = n;
+    }
+    if (rules !== undefined) {
+      w.rules = (Array.isArray(rules) ? rules : []).map((r) => String(r).trim().slice(0, 500)).filter(Boolean).slice(0, 50);
+    }
+    if (members !== undefined) {
+      const next = (Array.isArray(members) ? members : []).filter((m) => KNOWN_WORKERS.includes(m));
+      if (!next.length) return { error: "Keep at least one agent on the team." };
+      const same = next.length === w.members.length && next.every((m) => w.members.includes(m));
+      if (!same) {
+        // The team is built when the workplace starts, so a new team means restarting it.
+        const running = live.get(id);
+        if (info(id).busy) return { error: "The team is busy with a goal. Change the team once it's done or cancelled." };
+        w.members = next;
+        running.team.stopAll();
+        running.lead.close();
+        running.board.close();
+        save();
+        start(w);
+        emit({ type: "message", wp: id, agent: "team", text: `Team changed to ${next.map((m) => NAMES[m] ?? m).join(", ")}. The Lead starts fresh; the board and chat are kept.` });
+      }
+    }
+    save();
+    announce();
+    return info(id);
+  }
+
+  function addKnowledge(id, items) {
+    const w = entry(id);
+    if (!w) return { error: "That workplace doesn't exist." };
+    const r = saveKnowledge(knowledgeDirOf(w), items);
+    return r.error ? r : info(id);
+  }
+
+  function removeKnowledge(id, file) {
+    const w = entry(id);
+    if (!w) return { error: "That workplace doesn't exist." };
+    const name = basename(String(file ?? ""));
+    const path = join(knowledgeDirOf(w), name);
+    if (!name || !existsSync(path)) return { error: "That file isn't in this workplace's knowledge." };
+    // Kept, not erased: moved to a "removed" folder next to it.
+    const bin = join(knowledgeDirOf(w), "..", "knowledge-removed");
+    mkdirSync(bin, { recursive: true });
+    renameSync(path, join(bin, `${Date.now()}-${name}`));
+    return info(id);
+  }
+
   for (const w of list) start(w);
   announce();
 
@@ -146,6 +228,10 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     get: (id) => live.get(id) ?? null,
     all: () => [...live.values()],
     create,
+    info,
+    update,
+    addKnowledge,
+    removeKnowledge,
     checkFolder,
     remove,
     cancelGoal,

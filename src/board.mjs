@@ -120,5 +120,13 @@ export function openBoard(file, emit) {
   const talkLine = (m) => `${m.kind === "warning" ? "WARNING " : ""}${m.from_who}${m.to_who ? ` → ${m.to_who}` : ""}: ${m.text}`;
   const recentTalk = (limit = 50) => db.prepare(`SELECT * FROM talk ORDER BY id DESC LIMIT ?`).all(limit).reverse();
 
-  return { snapshot, proposePlan, setGoalStatus, updateTask, task, stateBlock, changed, say, talkFor, talkLine, recentTalk };
+  // Recent goals for the workplace overview: newest first, with how many of their tasks are done.
+  function goalHistory(limit = 8) {
+    return db.prepare(`SELECT g.id, g.title, g.status, g.updated_at,
+        (SELECT COUNT(*) FROM tasks t WHERE t.goal_id = g.id) AS tasks,
+        (SELECT COUNT(*) FROM tasks t WHERE t.goal_id = g.id AND t.status = 'done') AS done
+      FROM goals g WHERE g.status != 'replaced' ORDER BY g.id DESC LIMIT ?`).all(limit);
+  }
+
+  return { snapshot, goalHistory, close: () => db.close(), proposePlan, setGoalStatus, updateTask, task, stateBlock, changed, say, talkFor, talkLine, recentTalk };
 }

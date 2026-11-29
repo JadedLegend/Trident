@@ -103,6 +103,47 @@
   .setup .hint:empty { display: none; }
   .setup .detected ul { gap: 0.5rem; }
   .setup .detected li { gap: 0.5rem; }
+  /* Workplace overview: the same pieces as setup, on a page */
+  .top .title-row { display: flex; align-items: baseline; gap: 0.75rem; min-width: 0; }
+  .top .title-row .ds-btn { min-height: 2.75rem; }
+  .overview { display: grid; align-content: start; gap: 1rem; width: 100%; max-width: 48rem; padding: 1.5rem; box-sizing: border-box; overflow-y: auto; }
+  .overview .ds-tabs { flex-wrap: wrap; justify-self: start; }
+  .overview .ds-tab .n { color: var(--muted-foreground); }
+  .overview .ds-tab:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.125rem; }
+  .overview .ov-panel { display: grid; gap: 1rem; padding: 1.5rem; border: 0.0625rem solid var(--border); border-radius: var(--radius-lg, var(--radius-md)); background: var(--card, var(--background)); }
+  .overview .ov-panel[hidden] { display: none; }
+  .overview .hint, .overview .empty-line, .overview .path { margin: 0; font-size: 0.875rem; color: var(--muted-foreground); overflow-wrap: anywhere; }
+  .overview .empty-line[hidden] { display: none; }
+  .overview .members { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; border: 0; margin: 0; padding: 0; }
+  .overview .members label { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
+  .overview .members input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--primary); }
+  .overview .inline { display: flex; gap: 0.5rem; }
+  .overview .inline .ds-input { flex: 1; min-width: 0; }
+  .overview .ds-input:not(textarea) { min-height: 2.75rem; }
+  .overview .ds-row .ds-btn, .overview .inline .ds-btn { min-height: 2.75rem; }
+  .overview .items { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+  .overview .items:empty { display: none; }
+  .overview .items li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-left: 0.75rem; border-radius: var(--radius-md); background: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+  .overview .items li button { min-width: 2.75rem; min-height: 2.75rem; border: 0; background: transparent; color: var(--muted-foreground); font: inherit; cursor: pointer; }
+  .overview .items li button:hover { color: var(--foreground); }
+  .overview .file-pick { position: relative; overflow: hidden; }
+  .overview .file-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .overview .file-pick:focus-within { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.125rem; }
+  .overview .paste { display: grid; gap: 0.5rem; }
+  .overview .paste[hidden] { display: none; }
+  .overview .paste .ds-label { margin: 0; }
+  .overview .detected { padding: 0.75rem 1rem; border-radius: var(--radius-md); background: var(--muted); }
+  .overview .detected h3 { margin: 0 0 0.5rem; }
+  .overview .detected ul { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; line-height: 1.45; }
+  .overview .detected li { display: grid; grid-template-columns: 1.25rem 1fr; gap: 0.5rem; }
+  .overview .detected li.note { color: var(--muted-foreground); }
+  .overview .goals { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+  .overview .goals:empty { display: none; }
+  .overview .goals li { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 0.75rem; align-items: center; padding: 0.75rem 1rem; border-radius: var(--radius-md); background: var(--muted); }
+  .overview .goals .g-title { font-weight: 600; overflow-wrap: anywhere; }
+  .overview .goals .g-meta { grid-column: 1; font-size: 0.8125rem; color: var(--muted-foreground); }
+  .overview .goals .ds-badge { grid-row: 1 / span 2; grid-column: 2; }
+  .overview .error { margin: 0; color: var(--destructive); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 1.5rem; border-bottom: 0.0625rem solid var(--border); }
   .top h1 { margin: 0; font-size: 1.125rem; }
@@ -335,7 +376,10 @@
 
  <div class="workarea">
   <header class="top">
-    <h1 id="wp-title">Trident</h1>
+    <div class="title-row">
+      <h1 id="wp-title">Trident</h1>
+      <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" id="open-overview">Overview</button>
+    </div>
     <div class="team" role="status" aria-label="Team">
       <span id="lead-state" class="ds-badge ds-badge-unknown">Lead: starting</span>
       <span id="claude-state" class="ds-badge ds-badge-outline">Claude: free</span>
@@ -394,6 +438,72 @@
     </aside>
   </div>
  </div>
+
+ <section class="pageview" id="overview-view" aria-labelledby="overview-title" hidden>
+  <header class="top">
+    <div class="title-row">
+      <h1 id="overview-title">Overview</h1>
+      <span class="ds-muted" id="overview-name"></span>
+    </div>
+    <button type="button" class="ds-btn ds-btn-outline" id="overview-chat">Open chat</button>
+  </header>
+  <div class="overview">
+    <div class="ds-tabs" role="tablist" aria-label="Workplace setup" id="ov-tabs">
+      <button type="button" class="ds-tab active" role="tab" id="ov-tab-team" aria-controls="ov-team" aria-selected="true">Team <span class="n" id="ov-n-team"></span></button>
+      <button type="button" class="ds-tab" role="tab" id="ov-tab-rules" aria-controls="ov-rules" aria-selected="false" tabindex="-1">Rules <span class="n" id="ov-n-rules"></span></button>
+      <button type="button" class="ds-tab" role="tab" id="ov-tab-knowledge" aria-controls="ov-knowledge" aria-selected="false" tabindex="-1">Knowledge <span class="n" id="ov-n-knowledge"></span></button>
+      <button type="button" class="ds-tab" role="tab" id="ov-tab-folder" aria-controls="ov-folder" aria-selected="false" tabindex="-1">Folder</button>
+      <button type="button" class="ds-tab" role="tab" id="ov-tab-goals" aria-controls="ov-goals" aria-selected="false" tabindex="-1">Goals <span class="n" id="ov-n-goals"></span></button>
+    </div>
+
+    <section class="ov-panel" id="ov-team" role="tabpanel" aria-labelledby="ov-tab-team">
+      <fieldset class="members" id="ov-members"><legend class="sr-only">Agents on this team</legend></fieldset>
+      <p class="hint">Saving restarts the Lead. Chat is kept.</p>
+      <div class="ds-row"><button type="button" class="ds-btn ds-btn-primary" id="ov-team-save">Save team</button></div>
+    </section>
+
+    <section class="ov-panel" id="ov-rules" role="tabpanel" aria-labelledby="ov-tab-rules" hidden>
+      <ul class="items" id="ov-rules-list"></ul>
+      <p class="empty-line" id="ov-rules-empty">No rules yet. Every agent follows the ones you add.</p>
+      <div class="inline">
+        <label class="sr-only" for="ov-rule-text">New rule</label>
+        <input class="ds-input" id="ov-rule-text" placeholder="Example: Keep the site in plain HTML, no frameworks" autocomplete="off" />
+        <button type="button" class="ds-btn ds-btn-outline" id="ov-rule-add">Add rule</button>
+      </div>
+    </section>
+
+    <section class="ov-panel" id="ov-knowledge" role="tabpanel" aria-labelledby="ov-tab-knowledge" hidden>
+      <ul class="items" id="ov-knowledge-list"></ul>
+      <p class="empty-line" id="ov-knowledge-empty">No files yet. Every agent can read the ones you add.</p>
+      <div class="ds-row">
+        <label class="ds-btn ds-btn-outline file-pick">Add files<input type="file" id="ov-knowledge-files" multiple accept=".md,.txt,.json,.csv,.yaml,.yml,.html,.xml,.pdf,.png,.jpg,.jpeg,.webp,.gif" /></label>
+        <button type="button" class="ds-btn ds-btn-ghost" id="ov-paste-open">Paste text</button>
+      </div>
+      <div id="ov-paste-box" class="paste" hidden>
+        <label class="ds-label" for="ov-paste-name">Title</label>
+        <input class="ds-input" id="ov-paste-name" placeholder="Brand notes" autocomplete="off" />
+        <label class="ds-label" for="ov-paste-text">Text</label>
+        <textarea class="ds-input ds-textarea" id="ov-paste-text" rows="5"></textarea>
+        <div class="ds-row"><button type="button" class="ds-btn ds-btn-outline" id="ov-paste-add">Add as knowledge</button></div>
+      </div>
+    </section>
+
+    <section class="ov-panel" id="ov-folder" role="tabpanel" aria-labelledby="ov-tab-folder" hidden>
+      <p class="path" id="ov-folder-path"></p>
+      <section class="detected" id="ov-detected">
+        <h3 class="ds-label">Found in this folder</h3>
+        <ul id="ov-found"></ul>
+      </section>
+    </section>
+
+    <section class="ov-panel" id="ov-goals" role="tabpanel" aria-labelledby="ov-tab-goals" hidden>
+      <ul class="goals" id="ov-goals-list"></ul>
+      <p class="empty-line" id="ov-goals-empty">No goals yet. Tell the Lead what you want to get done.</p>
+    </section>
+
+    <p class="error" id="ov-error" role="alert" hidden></p>
+  </div>
+ </section>
 
  <section class="pageview" id="library-view" aria-labelledby="library-title" hidden>
   <header class="top">
@@ -601,7 +711,7 @@ function renderSidebar() {
   const list = $("wp-list");
   list.replaceChildren();
   for (const w of workplaceList) {
-    const here = w.id === current && view === "workplace";
+    const here = w.id === current && (view === "workplace" || view === "overview");
     const b = el("button", "wp" + (here ? " current" : ""));
     b.type = "button";
     b.setAttribute("aria-current", here ? "page" : "false");
@@ -679,6 +789,7 @@ let view = "workplace";
 function showView(v) {
   view = v;
   document.querySelector(".workarea").hidden = v !== "workplace";
+  $("overview-view").hidden = v !== "overview";
   $("library-view").hidden = v !== "library";
   $("settings-view").hidden = v !== "settings";
   $("open-library").classList.toggle("current", v === "library");
@@ -688,6 +799,7 @@ function showView(v) {
   renderSidebar();
   if (v === "library") { renderLibrary(); post("/library/refresh"); } // notes may have changed outside Trident (Obsidian, Joplin)
   if (v === "settings") post("/library/refresh");
+  if (v === "overview") loadOverview();
 }
 $("open-library").addEventListener("click", () => showView("library"));
 $("open-settings").addEventListener("click", () => showView("settings"));
@@ -1148,7 +1260,7 @@ for (const b of dialog.querySelectorAll(".choice")) b.addEventListener("click", 
 });
 
 // What the folder holds, in plain words. Each line: a mark, then the words.
-function drawFound(scan) {
+function drawFound(scan, listId = "setup-found", boxId = "setup-detected") {
   const lines = [];
   const add = (mark, text, note) => lines.push({ mark, text, note });
   if (scan.hasGit) {
@@ -1166,7 +1278,7 @@ function drawFound(scan) {
   if (scan.devCommand) add("✓", `Starts with "${scan.devCommand}"`);
   if (scan.exists && scan.empty) add("✓", "An empty folder, ready to start");
   else if (scan.exists && !scan.looksLikeCode) add("i", `${scan.files} file${scan.files === 1 ? "" : "s"}, no code found. Fine for writing or research.`, true);
-  $("setup-found").replaceChildren(...lines.map(({ mark, text, note }) => {
+  $(listId).replaceChildren(...lines.map(({ mark, text, note }) => {
     const li = document.createElement("li");
     if (note) li.className = "note";
     const m = document.createElement("span");
@@ -1178,7 +1290,7 @@ function drawFound(scan) {
     li.append(m, t);
     return li;
   }));
-  $("setup-detected").hidden = !lines.length;
+  $(boxId).hidden = !lines.length;
 }
 
 async function scanNow() {
@@ -1332,8 +1444,139 @@ $("new-wp-form").addEventListener("submit", async (ev) => {
   }
   const w = await res.json();
   dialog.close();
+  showView("workplace");
   // The server announces the new list; switch once it has arrived.
   const wait = setInterval(() => { if (workplaceList.some((x) => x.id === w.id)) { clearInterval(wait); switchTo(w.id); } }, 100);
+});
+
+// ---- Workplace overview: its team, rules, knowledge, folder and goals ----
+let overview = null; // the last info the server sent for the workplace on screen
+const ovError = (text) => { $("ov-error").textContent = text ?? ""; $("ov-error").hidden = !text; };
+
+async function ovPost(path, data) {
+  const res = await post(path, { wp: current, ...data });
+  if (!res.ok) { ovError(await res.text()); return null; }
+  ovError("");
+  overview = await res.json();
+  drawOverview();
+  return overview;
+}
+function loadOverview() { ovError(""); return ovPost("/overview/info"); }
+
+function drawOverview() {
+  const o = overview;
+  if (!o || o.id !== current) return;
+  $("overview-name").textContent = o.name;
+  $("ov-n-team").textContent = o.members.length;
+  $("ov-n-rules").textContent = o.rules.length || "";
+  $("ov-n-knowledge").textContent = o.knowledge.length || "";
+  $("ov-n-goals").textContent = o.goals.length || "";
+
+  // Team: a box per agent available on this computer.
+  const box = $("ov-members");
+  box.querySelectorAll("label").forEach((l) => l.remove());
+  for (const a of o.available) {
+    const l = document.createElement("label");
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.value = a;
+    c.checked = o.members.includes(a);
+    l.append(c, " " + (NAMES[a] ?? a));
+    box.append(l);
+  }
+
+  $("ov-rules-list").replaceChildren(...o.rules.map((r, i) =>
+    listItem(r, `Remove rule: ${r}`, () => ovPost("/overview/update", { rules: o.rules.filter((_, j) => j !== i) }))));
+  $("ov-rules-empty").hidden = o.rules.length > 0;
+
+  $("ov-knowledge-list").replaceChildren(...o.knowledge.map((name) =>
+    listItem(name, `Remove ${name}`, () => ovPost("/overview/knowledge/remove", { name }))));
+  $("ov-knowledge-empty").hidden = o.knowledge.length > 0;
+
+  $("ov-folder-path").textContent = o.folder;
+  drawFound(o.scan, "ov-found", "ov-detected");
+
+  const label = { proposed: "Waiting for you", active: "In progress", done: "Done", cancelled: "Cancelled" };
+  const badge = { proposed: "ds-badge-warn", active: "ds-badge-verified", done: "ds-badge-safe", cancelled: "ds-badge-outline" };
+  $("ov-goals-list").replaceChildren(...o.goals.map((g) => {
+    const li = el("li");
+    li.append(
+      el("span", "g-title", g.title),
+      el("span", `ds-badge ${badge[g.status] ?? "ds-badge-outline"}`, label[g.status] ?? g.status),
+      el("span", "g-meta", `${g.done} of ${g.tasks} task${g.tasks === 1 ? "" : "s"} done · ${new Date(g.updated_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`),
+    );
+    return li;
+  }));
+  $("ov-goals-empty").hidden = o.goals.length > 0;
+}
+
+// Tabs: click, or arrow keys between them.
+const ovTabs = [...document.querySelectorAll("#ov-tabs [role=tab]")];
+function ovSelect(tab, focus) {
+  for (const t of ovTabs) {
+    const on = t === tab;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on);
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = !on;
+  }
+  if (focus) tab.focus();
+}
+for (const t of ovTabs) {
+  t.addEventListener("click", () => ovSelect(t));
+  t.addEventListener("keydown", (ev) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    ovSelect(ovTabs[(ovTabs.indexOf(t) + step + ovTabs.length) % ovTabs.length], true);
+  });
+}
+
+$("open-overview").addEventListener("click", () => showView("overview"));
+$("overview-chat").addEventListener("click", () => showView("workplace"));
+
+$("ov-team-save").addEventListener("click", async (ev) => {
+  const members = [...$("ov-members").querySelectorAll("input:checked")].map((c) => c.value);
+  const b = ev.currentTarget;
+  b.disabled = true;
+  b.textContent = "Saving…";
+  await ovPost("/overview/update", { members });
+  b.disabled = false;
+  b.textContent = "Save team";
+});
+
+function ovAddRule() {
+  const text = $("ov-rule-text").value.trim();
+  if (!text || !overview) return;
+  $("ov-rule-text").value = "";
+  ovPost("/overview/update", { rules: [...overview.rules, text] }).then(() => $("ov-rule-text").focus());
+}
+$("ov-rule-add").addEventListener("click", ovAddRule);
+$("ov-rule-text").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); ovAddRule(); } });
+
+$("ov-knowledge-files").addEventListener("change", async (ev) => {
+  const items = [];
+  for (const file of ev.target.files) {
+    if (file.size > 10 * 1024 * 1024) { ovError(`"${file.name}" is larger than 10 MB.`); continue; }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    items.push({ name: file.name, base64: btoa(bin) });
+  }
+  ev.target.value = "";
+  if (items.length) ovPost("/overview/knowledge/add", { items });
+});
+$("ov-paste-open").addEventListener("click", () => { $("ov-paste-box").hidden = false; $("ov-paste-name").focus(); });
+$("ov-paste-add").addEventListener("click", async () => {
+  const text = $("ov-paste-text").value.trim();
+  if (!text) { ovError("Paste some text first."); $("ov-paste-text").focus(); return; }
+  const name = ($("ov-paste-name").value.trim() || "Pasted note").slice(0, 70);
+  if (await ovPost("/overview/knowledge/add", { items: [{ name: /\.[a-z0-9]+$/i.test(name) ? name : `${name}.md`, text }] })) {
+    $("ov-paste-name").value = "";
+    $("ov-paste-text").value = "";
+    $("ov-paste-box").hidden = true;
+    $("ov-paste-open").focus();
+  }
 });
 </script>
 </body>
