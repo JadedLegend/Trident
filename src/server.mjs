@@ -8,6 +8,7 @@
 //   POST /approval    { id, decision }             answer a pending approval
 //   POST /plan/approve { wp }                       approve the plan waiting on that workplace's board
 //   POST /interrupt   { wp }                       stop that Lead's current turn
+//   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
 //   POST /settings    { maxAgents }                change Trident-wide settings
 import { createServer } from "node:http";
@@ -19,6 +20,7 @@ import { startCodex } from "./codex.mjs";
 import { openRouterConfig } from "./openrouter.mjs";
 import { openWorkplaces } from "./workplaces.mjs";
 import { openLibrary } from "./library.mjs";
+import { openAtlas } from "./atlas.mjs";
 import { openSettings } from "./settings.mjs";
 import { scanFolder, cloneRepo, pickFolder } from "./project-setup.mjs";
 
@@ -47,7 +49,9 @@ const openrouter = openRouterConfig(); // null until OPENROUTER_API_KEY is set
 const codex = startCodex({ emit });
 const library = openLibrary({ dir: join(root, "library"), emit });
 const settings = openSettings({ file: join(dataDir, "settings.json"), emit });
-const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, settings });
+const atlas = openAtlas({ dir: join(root, "atlas"), emit });
+const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, atlas, settings });
+atlas.changed();
 library.changed();
 settings.announce();
 // Check the OpenRouter key and model once at startup, without generating anything.
@@ -116,6 +120,20 @@ createServer(async (req, res) => {
     } else if (req.method === "POST" && req.url === "/goal/cancel") {
       const r = workplaces.cancelGoal((await body(req)).wp);
       send(r.error ? 400 : 204, r.error);
+    } else if (req.method === "POST" && req.url.startsWith("/atlas/")) {
+      // The Atlas: read a page, accept or discard what agents wrote, write or remove your own pages.
+      const d = await body(req);
+      const action = req.url.slice("/atlas/".length);
+      const r =
+        action === "read" ? atlas.read(d.key) :
+        action === "accept" ? atlas.accept(d.key) :
+        action === "discard" ? atlas.discard(d.key) :
+        action === "write" ? atlas.write({ key: d.key, scope: d.scope, kind: d.kind, title: d.title, text: d.text }) :
+        action === "remove" ? atlas.remove(d.key) :
+        action === "refresh" ? (atlas.changed(), {}) :
+        { error: "Unknown Atlas action." };
+      if (r.error) return send(400, r.error);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url.startsWith("/library/")) {
       const d = await body(req);
       const action = req.url.slice("/library/".length);

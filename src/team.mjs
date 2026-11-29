@@ -6,6 +6,7 @@
 import { resolve, sep, join, relative } from "node:path";
 import { talkTools, talkDigest, TALK_TOOL_NAMES } from "./talk-tools.mjs";
 import { libraryTools, LIBRARY_TOOL_NAMES } from "./library-tools.mjs";
+import { atlasTools, ATLAS_TOOL_NAMES } from "./atlas-tools.mjs";
 import { claudeSession } from "./claude.mjs";
 import { createWorktree, changes, mergeBranch, removeWorktree } from "./git.mjs";
 
@@ -20,7 +21,7 @@ const VERDICT_SCHEMA = {
   additionalProperties: false,
 };
 
-export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, members, library, settings, brief: getBrief = () => "" }) {
+export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, openrouter, tellLead, members, library, atlas, scope, settings, brief: getBrief = () => "" }) {
   const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? "")); // the project's rules and knowledge, read fresh
   const jobs = new Map(); // task num -> { worker, wt, session }
   const seen = new Map(); // participant -> newest team-talk message already shown to them
@@ -71,12 +72,14 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
       instructions:
         `You are a ${readOnly ? "checker" : "worker"} on Trident, the user's multi-agent team. Your folder is ${dir}.\n` +
         `Your teammates in this workplace: ${teammates}. You can talk with them whenever it helps, with the team tools: say (send) and read (see new messages).\n` +
-        `The shared Library (library tools: list, read, write) holds skills and notes; use it whenever it helps.\n\n${library?.guide() ?? ""}`,
-      allowedTools: [...READ_TOOLS, ...TALK_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : [])],
-      mcpServers: { team: talkTools(board, agent, seen), ...(library && { library: libraryTools(library, agent) }) },
+        `The shared Library (library tools: list, read, write) holds skills and notes; use it whenever it helps.\n` +
+        (atlas ? `This project's Atlas (atlas tools: list, read, write) holds what was decided and learned before; check it when it matters.\n` : "") +
+        `\n${library?.guide() ?? ""}`,
+      allowedTools: [...READ_TOOLS, ...TALK_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : []), ...(atlas ? ATLAS_TOOL_NAMES : [])],
+      mcpServers: { team: talkTools(board, agent, seen), ...(library && { library: libraryTools(library, agent) }), ...(atlas && { atlas: atlasTools(atlas, scope, agent) }) },
       ...(provider && { model: provider.model, env: provider.env }),
       onToolUse: (name, input) => {
-        if (name.startsWith("mcp__team__") || name === "mcp__library__list" || name === "mcp__library__read") return;
+        if (name.startsWith("mcp__team__") || name === "mcp__library__list" || name === "mcp__library__read" || name === "mcp__atlas__list" || name === "mcp__atlas__read") return;
         activity(agent, name, input.command ?? input.file_path ?? input.pattern ?? "");
         if (!readOnly && EDIT_TOOLS.has(name)) onEdit(agent, dir, input.file_path ?? input.notebook_path);
       },

@@ -16,7 +16,7 @@ import { NAMES } from "./team.mjs";
 
 const KNOWN_WORKERS = ["claude", "codex", "openrouter"];
 
-export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, settings }) {
+export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, library, atlas, settings }) {
   const listFile = join(dataDir, "workplaces.json");
   let list = [];
   try { list = JSON.parse(readFileSync(listFile, "utf8")); } catch {}
@@ -54,11 +54,13 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
       openrouter,
       members: w.members,
       library,
+      atlas,
+      scope: w.id,
       settings,
       brief,
       tellLead: (text) => lead.send(text),
     });
-    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, brief });
+    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, atlas, scope: w.id, brief });
 
     board.changed();
     for (const m of board.recentTalk(50)) emitWp({ type: "talk", ...m }); // put earlier team talk on screen

@@ -144,6 +144,44 @@
   .overview .goals .g-meta { grid-column: 1; font-size: 0.8125rem; color: var(--muted-foreground); }
   .overview .goals .ds-badge { grid-row: 1 / span 2; grid-column: 2; }
   .overview .error { margin: 0; color: var(--destructive); }
+  /* Atlas */
+  .atlas-scope { width: auto; min-height: 2.75rem; padding-block: 0; }
+  .atlas-search { padding: 0 0.25rem; }
+  .atlas-search .ds-input { width: 100%; min-height: 2.75rem; box-sizing: border-box; }
+  #atlas-groups { display: grid; gap: 1rem; }
+  .lib-list .item .count { font-size: 0.8125rem; color: var(--muted-foreground); }
+  .lib-list .item .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .lib-list .item .count { flex: none; white-space: nowrap; }
+  #atlas-list { overflow-x: hidden; }
+  #atlas-list > *, #atlas-list .group, #atlas-list .group > *, #atlas-list .item { min-width: 0; }
+  .atlas-home h2 { margin: 0; font-size: 1.25rem; }
+  .atlas-home .sub { margin: 0; color: var(--muted-foreground); }
+  .atlas-home section { display: grid; gap: 0.75rem; }
+  .atlas-home h3 { margin: 0; font-size: 1rem; }
+  .atlas-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
+  .atlas-card { display: grid; align-content: start; gap: 0.5rem; padding: 1rem; text-align: left; border: 0.0625rem solid var(--border); border-radius: var(--radius-lg, var(--radius-md)); background: var(--card, var(--background)); color: var(--foreground); font: inherit; cursor: pointer; }
+  .atlas-card:hover { background: var(--muted); }
+  .atlas-card:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.125rem; }
+  .atlas-card .meta, .atlas-page .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.8125rem; color: var(--muted-foreground); }
+  .atlas-card .t { font-weight: 600; }
+  .atlas-card .x { margin: 0; font-size: 0.875rem; color: var(--muted-foreground); line-height: 1.45; }
+  .atlas-review { display: grid; gap: 0.5rem; padding: 1rem; border-radius: var(--radius-lg, var(--radius-md)); background: var(--muted); }
+  .atlas-review .t { font-weight: 600; }
+  .atlas-review .why { margin: 0; font-size: 0.875rem; color: var(--muted-foreground); }
+  .atlas-review .ds-row { gap: 0.5rem; }
+  .atlas-log { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; }
+  .atlas-log li { display: grid; grid-template-columns: 4rem 1fr; gap: 0.75rem; }
+  .atlas-log time { color: var(--muted-foreground); }
+  .atlas-page .note-text { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+  .atlas-edit { display: grid; gap: 0.75rem; }
+  .atlas-edit .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .atlas-edit .ds-input { min-height: 2.75rem; box-sizing: border-box; width: 100%; }
+  .atlas-edit .ds-label { margin-bottom: 0.25rem; }
+  .kind-counts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .kind-counts .ds-badge { font-size: 0.8125rem; }
+  .overview .goals li.page { cursor: pointer; }
+  .overview .goals li button.open { all: unset; cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+  .overview .goals li button.open:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.125rem; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 1.5rem; border-bottom: 0.0625rem solid var(--border); }
   .top h1 { margin: 0; font-size: 1.125rem; }
@@ -282,6 +320,7 @@
   <div id="wp-list" class="wp-list"></div>
   <button type="button" class="ds-btn ds-btn-outline" id="new-wp-open">New workplace</button>
   <div class="views wp-list">
+   <button type="button" class="wp" id="open-atlas"><span class="wp-name">Atlas</span><span class="wp-team" id="atlas-sub">What each project has learned</span></button>
    <button type="button" class="wp" id="open-library"><span class="wp-name">Library</span><span class="wp-team" id="library-sub">Skills and notes for every agent</span></button>
    <button type="button" class="wp" id="open-settings"><span class="wp-name">Settings</span></button>
   </div>
@@ -453,6 +492,7 @@
       <button type="button" class="ds-tab" role="tab" id="ov-tab-rules" aria-controls="ov-rules" aria-selected="false" tabindex="-1">Rules <span class="n" id="ov-n-rules"></span></button>
       <button type="button" class="ds-tab" role="tab" id="ov-tab-knowledge" aria-controls="ov-knowledge" aria-selected="false" tabindex="-1">Knowledge <span class="n" id="ov-n-knowledge"></span></button>
       <button type="button" class="ds-tab" role="tab" id="ov-tab-folder" aria-controls="ov-folder" aria-selected="false" tabindex="-1">Folder</button>
+      <button type="button" class="ds-tab" role="tab" id="ov-tab-atlas" aria-controls="ov-atlas" aria-selected="false" tabindex="-1">Atlas <span class="n" id="ov-n-atlas"></span></button>
       <button type="button" class="ds-tab" role="tab" id="ov-tab-goals" aria-controls="ov-goals" aria-selected="false" tabindex="-1">Goals <span class="n" id="ov-n-goals"></span></button>
     </div>
 
@@ -496,12 +536,41 @@
       </section>
     </section>
 
+    <section class="ov-panel" id="ov-atlas" role="tabpanel" aria-labelledby="ov-tab-atlas" hidden>
+      <div class="kind-counts" id="ov-atlas-kinds"></div>
+      <ul class="goals" id="ov-atlas-recent"></ul>
+      <p class="empty-line" id="ov-atlas-empty">Nothing yet. Pages appear here as the team finishes goals and makes decisions.</p>
+      <div class="ds-row"><button type="button" class="ds-btn ds-btn-outline" id="ov-atlas-open">Open this project's Atlas</button></div>
+    </section>
+
     <section class="ov-panel" id="ov-goals" role="tabpanel" aria-labelledby="ov-tab-goals" hidden>
       <ul class="goals" id="ov-goals-list"></ul>
       <p class="empty-line" id="ov-goals-empty">No goals yet. Tell the Lead what you want to get done.</p>
     </section>
 
     <p class="error" id="ov-error" role="alert" hidden></p>
+  </div>
+ </section>
+
+ <section class="pageview" id="atlas-view" aria-labelledby="atlas-title" hidden>
+  <header class="top">
+    <div class="title-row">
+      <h1 id="atlas-title">Atlas</h1>
+      <label class="sr-only" for="atlas-scope">Show</label>
+      <select class="ds-input atlas-scope" id="atlas-scope"></select>
+    </div>
+    <button type="button" class="ds-btn ds-btn-outline" id="atlas-new">New page</button>
+  </header>
+  <div class="lib">
+    <nav class="lib-list" id="atlas-list" aria-label="Atlas pages">
+      <div class="atlas-search">
+        <label class="sr-only" for="atlas-search">Search pages</label>
+        <input class="ds-input" id="atlas-search" type="search" placeholder="Search pages" autocomplete="off" />
+      </div>
+      <div class="group" id="atlas-nav-top"></div>
+      <div id="atlas-groups"></div>
+    </nav>
+    <article class="lib-note" id="atlas-main" aria-live="polite"></article>
   </div>
  </section>
 
@@ -779,6 +848,7 @@ new EventSource("/events").onmessage = (ev) => {
   if (e.type === "board" && e.wp) planWaiting[e.wp] = e.goal?.status === "proposed";
   if (!workplaceList.some((w) => w.id === current) && workplaceList.length) { switchTo(workplaceList[0].id); return; }
   if (e.type === "library") { library = e; renderLibrary(); return; }
+  if (e.type === "atlas") { atlasData = e; renderAtlas(); if (view === "overview") drawOverview(); return; }
   if (e.type === "settings") { renderSettings(e.settings); return; }
   if (!e.wp || e.wp === current) { apply(e); renderNow(); }
   renderSidebar();
@@ -791,6 +861,9 @@ function showView(v) {
   document.querySelector(".workarea").hidden = v !== "workplace";
   $("overview-view").hidden = v !== "overview";
   $("library-view").hidden = v !== "library";
+  $("atlas-view").hidden = v !== "atlas";
+  $("open-atlas").classList.toggle("current", v === "atlas");
+  $("open-atlas").setAttribute("aria-current", v === "atlas" ? "page" : "false");
   $("settings-view").hidden = v !== "settings";
   $("open-library").classList.toggle("current", v === "library");
   $("open-settings").classList.toggle("current", v === "settings");
@@ -800,6 +873,7 @@ function showView(v) {
   if (v === "library") { renderLibrary(); post("/library/refresh"); } // notes may have changed outside Trident (Obsidian, Joplin)
   if (v === "settings") post("/library/refresh");
   if (v === "overview") loadOverview();
+  if (v === "atlas") { renderAtlas(); post("/atlas/refresh"); } // pages may have been changed outside Trident
 }
 $("open-library").addEventListener("click", () => showView("library"));
 $("open-settings").addEventListener("click", () => showView("settings"));
@@ -1508,6 +1582,23 @@ function drawOverview() {
     return li;
   }));
   $("ov-goals-empty").hidden = o.goals.length > 0;
+  drawOverviewAtlas();
+}
+function drawOverviewAtlas() {
+  if (!overview) return;
+  const pages = atlasData.pages.filter((p) => p.scope === overview.id);
+  $("ov-n-atlas").textContent = pages.length || "";
+  $("ov-atlas-kinds").replaceChildren(...atlasData.kinds.map((k) => ({ k, n: pages.filter((p) => p.kind === k).length }))
+    .filter((x) => x.n).map((x) => el("span", "ds-badge ds-badge-outline", `${KIND_LABEL[x.k]} ${x.n}`)));
+  $("ov-atlas-recent").replaceChildren(...pages.slice(0, 5).map((p) => {
+    const li = el("li");
+    const b = el("button", "open", p.title);
+    b.type = "button";
+    b.addEventListener("click", () => openAtlas(overview.id, p.key));
+    li.append(b, el("span", "ds-badge ds-badge-outline", KIND_LABEL[p.kind]), el("span", "g-meta", agoLabel(p.updated)));
+    return li;
+  }));
+  $("ov-atlas-empty").hidden = pages.length > 0;
 }
 
 // Tabs: click, or arrow keys between them.
@@ -1578,6 +1669,234 @@ $("ov-paste-add").addEventListener("click", async () => {
     $("ov-paste-open").focus();
   }
 });
+
+// ---- Atlas: one per workplace, plus Global ----
+let atlasData = { kinds: [], pages: [], review: [], log: [] };
+const atlasState = { scope: "all", page: null, mode: "home", query: "" }; // mode: home | page | edit
+const KIND_LABEL = { requirements: "Requirement", goals: "Goal", decisions: "Decision", problems: "Problem", sessions: "Session", insights: "Insight" };
+const KIND_GROUP = { requirements: "Requirements", goals: "Goals", decisions: "Decisions", problems: "Problems", sessions: "Sessions", insights: "Insights" };
+const scopeName = (id) => (id === "global" ? "Global" : workplaceList.find((w) => w.id === id)?.name ?? id);
+const agoLabel = (t) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  if (m < 1440) return `${Math.round(m / 60)} h ago`;
+  return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+const inScope = (x) => atlasState.scope === "all" || x.scope === atlasState.scope;
+
+function openAtlas(scope = "all", key = null) {
+  atlasState.scope = scope;
+  atlasState.page = key;
+  atlasState.mode = key ? "page" : "home";
+  showView("atlas");
+}
+
+function atlasButton(label, onClick, cls = "ds-btn ds-btn-outline") {
+  const b = el("button", cls, label);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
+async function atlasPost(path, data) {
+  const res = await post(path, data);
+  if (!res.ok) { atlasError(await res.text()); return null; }
+  return res.json();
+}
+function atlasError(text) {
+  let e = $("atlas-main").querySelector(".error");
+  if (!e) { e = el("p", "error"); e.setAttribute("role", "alert"); $("atlas-main").prepend(e); }
+  e.textContent = text;
+}
+
+function renderAtlas() {
+  if (view !== "atlas") return;
+  // Which Atlas: all of them, Global, or one workplace's.
+  const sel = $("atlas-scope");
+  const scopes = ["all", "global", ...workplaceList.map((w) => w.id), ...new Set(atlasData.pages.map((p) => p.scope))];
+  const opts = [...new Set(scopes)].map((id) => {
+    const o = document.createElement("option");
+    o.value = id;
+    o.textContent = id === "all" ? "Every project" : scopeName(id);
+    return o;
+  });
+  sel.replaceChildren(...opts);
+  sel.value = atlasState.scope;
+
+  const q = atlasState.query.toLowerCase();
+  const pages = atlasData.pages.filter(inScope).filter((p) => !q || (p.title + " " + p.excerpt).toLowerCase().includes(q));
+  const pending = atlasData.review.filter(inScope);
+  $("atlas-sub").textContent = atlasData.review.length ? `${atlasData.review.length} waiting for review` : "What each project has learned";
+
+  const navItem = (label, count, current, onClick) => {
+    const b = el("button", "item" + (current ? " current" : ""));
+    b.type = "button";
+    b.setAttribute("aria-current", current ? "page" : "false");
+    b.append(el("span", "t", label), el("span", "count", count === "" ? "" : String(count)));
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  $("atlas-nav-top").replaceChildren(
+    navItem("Home", "", atlasState.mode === "home", () => { atlasState.mode = "home"; atlasState.page = null; renderAtlas(); }),
+  );
+  $("atlas-groups").replaceChildren(...atlasData.kinds.map((k) => {
+    const list = pages.filter((p) => p.kind === k);
+    if (!list.length) return null;
+    const g = el("div", "group");
+    g.append(el("h2", "ds-section-title", `${KIND_GROUP[k]} (${list.length})`));
+    for (const p of list) g.append(navItem(p.title, atlasState.scope === "all" ? scopeName(p.scope) : "", atlasState.page === p.key && atlasState.mode !== "home", () => { atlasState.page = p.key; atlasState.mode = "page"; renderAtlas(); }));
+    return g;
+  }).filter(Boolean));
+  if (!pages.length) $("atlas-groups").replaceChildren(el("p", "empty", q ? "No pages match." : "No pages yet."));
+
+  if (atlasState.mode === "edit") return; // keep what is being typed
+  if (atlasState.mode === "page" && atlasState.page) return drawAtlasPage(atlasState.page);
+  drawAtlasHome(pages, pending);
+}
+
+function reviewCard(r) {
+  const c = el("div", "atlas-review");
+  const meta = el("div", "meta");
+  meta.append(el("span", "ds-badge ds-badge-warn", r.isNew ? "New" : "Changed"), el("span", "ds-badge ds-badge-outline", KIND_LABEL[r.kind]), el("span", "", `${scopeName(r.scope)} · by ${AGENT_NAMES[r.by] ?? r.by ?? "an agent"} · ${agoLabel(r.at ?? r.updated)}`));
+  c.append(meta, el("span", "t", r.title));
+  if (r.why) c.append(el("p", "why", r.why));
+  const row = el("div", "ds-row");
+  row.append(
+    atlasButton("Accept", async () => { if (await atlasPost("/atlas/accept", { key: r.key })) { atlasState.page = r.key; atlasState.mode = "page"; renderAtlas(); } }, "ds-btn ds-btn-primary"),
+    atlasButton("Read it", () => { atlasState.page = r.key; atlasState.mode = "page"; renderAtlas(); }),
+    atlasButton("Discard", async () => { if (await atlasPost("/atlas/discard", { key: r.key })) { if (atlasState.page === r.key && !atlasData.pages.some((p) => p.key === r.key)) { atlasState.mode = "home"; atlasState.page = null; } renderAtlas(); } }, "ds-btn ds-btn-ghost"),
+  );
+  c.append(row);
+  return c;
+}
+
+function drawAtlasHome(pages, pending) {
+  const main = $("atlas-main");
+  const home = el("div", "atlas-home");
+  home.style.display = "grid";
+  home.style.gap = "1.5rem";
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  const head = el("div");
+  head.style.display = "grid";
+  head.style.gap = "0.25rem";
+  head.append(el("h2", "", `${atlasState.scope === "all" ? "Your knowledge" : scopeName(atlasState.scope)}, ${today}`),
+    el("p", "sub", `${pages.length} page${pages.length === 1 ? "" : "s"}${pending.length ? ` · ${pending.length} waiting for review` : ""}`));
+  home.append(head);
+
+  if (pending.length) {
+    const s = el("section");
+    s.append(el("h3", "", "Waiting for review"), ...pending.map(reviewCard));
+    home.append(s);
+  }
+
+  const s = el("section");
+  s.append(el("h3", "", "Written recently"));
+  if (pages.length) {
+    const cards = el("div", "atlas-cards");
+    for (const p of pages.slice(0, 6)) {
+      const c = el("button", "atlas-card");
+      c.type = "button";
+      const meta = el("span", "meta");
+      meta.append(el("span", "ds-badge ds-badge-outline", KIND_LABEL[p.kind]), el("span", "", `${scopeName(p.scope)} · ${agoLabel(p.updated)}`));
+      c.append(meta, el("span", "t", p.title), el("p", "x", p.excerpt));
+      c.addEventListener("click", () => { atlasState.page = p.key; atlasState.mode = "page"; renderAtlas(); });
+      cards.append(c);
+    }
+    s.append(cards);
+  } else {
+    s.append(el("p", "sub", "Nothing yet. When a goal is finished, Trident writes down what was done. When the team decides or learns something, the Lead writes a page for you to review."));
+  }
+  home.append(s);
+
+  const changes = atlasData.log.filter(inScope).slice(0, 12);
+  if (changes.length) {
+    const l = el("section");
+    const ul = el("ul", "atlas-log");
+    for (const c of changes) {
+      const li = el("li");
+      const t = document.createElement("time");
+      t.dateTime = new Date(c.at).toISOString();
+      t.textContent = new Date(c.at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      li.append(t, el("span", "", atlasState.scope === "all" ? `${c.text} · ${scopeName(c.scope)}` : c.text));
+      ul.append(li);
+    }
+    l.append(el("h3", "", "What Atlas changed"), ul);
+    home.append(l);
+  }
+  main.replaceChildren(home);
+}
+
+async function drawAtlasPage(key) {
+  const res = await post("/atlas/read", { key });
+  if (atlasState.page !== key || atlasState.mode !== "page") return; // moved on while loading
+  const main = $("atlas-main");
+  if (!res.ok) { main.replaceChildren(el("p", "error", await res.text())); return; }
+  const r = await res.json();
+  const wrap = el("div", "atlas-page");
+  wrap.style.display = "grid";
+  wrap.style.gap = "1rem";
+  const text = r.text ?? r.pending ?? "";
+  const meta = el("div", "meta");
+  meta.append(el("span", "ds-badge ds-badge-outline", KIND_LABEL[r.kind]), el("span", "", scopeName(r.scope)));
+  const page = atlasData.pages.find((p) => p.key === key);
+  if (page) meta.append(el("span", "", `updated ${agoLabel(page.updated)}`));
+  wrap.append(el("h2", "note-title", text.match(/^#\s+(.+)$/m)?.[1] ?? r.name), meta);
+
+  const pend = atlasData.review.find((x) => x.key === key);
+  if (r.pending !== null && pend) {
+    const c = reviewCard(pend);
+    c.querySelector(".ds-row").children[1].remove(); // already reading it
+    const d = el("div", "draft-text");
+    d.innerHTML = md(r.pending.replace(/^#.*\n+/, ""));
+    c.insertBefore(d, c.querySelector(".ds-row"));
+    wrap.append(c);
+  }
+  if (r.text !== null) {
+    const body = el("div", "note-text");
+    body.innerHTML = md(r.text.replace(/^#.*\n+/, ""));
+    wrap.append(body);
+    const row = el("div", "ds-row");
+    row.append(
+      atlasButton("Edit", () => drawAtlasEditor({ key, scope: r.scope, kind: r.kind, title: text.match(/^#\s+(.+)$/m)?.[1] ?? r.name, text: r.text.replace(/^#.*\n+/, "") })),
+      atlasButton("Remove", async () => { if (await atlasPost("/atlas/remove", { key })) { atlasState.mode = "home"; atlasState.page = null; renderAtlas(); } }, "ds-btn ds-btn-ghost"),
+    );
+    wrap.append(row);
+  }
+  main.replaceChildren(wrap);
+}
+
+function drawAtlasEditor(page) {
+  atlasState.mode = "edit";
+  const f = document.createElement("form");
+  f.className = "atlas-edit";
+  f.noValidate = true;
+  const field = (id, label, input) => { const d = el("div"); const l = el("label", "ds-label", label); l.htmlFor = id; input.id = id; d.append(l, input); return d; };
+  const select = (opts, value) => { const s = document.createElement("select"); s.className = "ds-input"; for (const [v, t] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.append(o); } s.value = value; return s; };
+  const scope = select([["global", "Global"], ...workplaceList.map((w) => [w.id, w.name])], page.scope);
+  const kind = select(atlasData.kinds.map((k) => [k, KIND_GROUP[k]]), page.kind);
+  const title = document.createElement("input"); title.className = "ds-input"; title.value = page.title ?? ""; title.autocomplete = "off";
+  const text = document.createElement("textarea"); text.className = "ds-input ds-textarea"; text.rows = 14; text.value = page.text ?? "";
+  const two = el("div", "two");
+  two.append(field("atlas-ed-scope", "Project", scope), field("atlas-ed-kind", "Kind", kind));
+  const row = el("div", "ds-row");
+  const save = el("button", "ds-btn ds-btn-primary", "Save page"); save.type = "submit";
+  row.append(save, atlasButton("Cancel", () => { atlasState.mode = page.key ? "page" : "home"; renderAtlas(); }, "ds-btn ds-btn-ghost"));
+  f.append(el("h2", "note-title", page.key ? "Edit page" : "New page"), two, field("atlas-ed-title", "Title", title), field("atlas-ed-text", "Page", text), row);
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!title.value.trim()) { atlasError("Give the page a title."); title.focus(); return; }
+    const r = await atlasPost("/atlas/write", { key: page.key, scope: scope.value, kind: kind.value, title: title.value, text: text.value });
+    if (r) { atlasState.page = r.key; atlasState.mode = "page"; renderAtlas(); }
+  });
+  $("atlas-main").replaceChildren(f);
+  title.focus();
+}
+
+$("open-atlas").addEventListener("click", () => openAtlas(atlasState.scope));
+$("atlas-scope").addEventListener("change", (ev) => { atlasState.scope = ev.target.value; atlasState.mode = "home"; atlasState.page = null; renderAtlas(); });
+$("atlas-search").addEventListener("input", (ev) => { atlasState.query = ev.target.value; renderAtlas(); });
+$("atlas-new").addEventListener("click", () => drawAtlasEditor({ scope: atlasState.scope === "all" ? "global" : atlasState.scope, kind: "decisions", title: "", text: "" }));
+$("ov-atlas-open").addEventListener("click", () => overview && openAtlas(overview.id));
 </script>
 </body>
 </html>

@@ -8,7 +8,7 @@ const text = (t) => ({ content: [{ type: "text", text: t }] });
 
 export const BOARD_TOOL_NAMES = ["propose_plan", "update_task", "finish_goal", "assign_task", "accept_task", "reject_task", "ask_several", "team_say"].map((n) => `mcp__board__${n}`);
 
-export function boardTools(board, team, askSeveral) {
+export function boardTools(board, team, askSeveral, onGoalDone) {
   return createSdkMcpServer({
     name: "board",
     version: "1.0.0",
@@ -65,6 +65,7 @@ export function boardTools(board, team, askSeveral) {
           const open = tasks.filter((t) => t.status !== "done");
           if (open.length) return text(`Not finished: task(s) ${open.map((t) => t.num).join(", ")} are not done.`);
           board.setGoalStatus("done");
+          try { onGoalDone?.(goal, tasks, evidence); } catch {} // a record in the Atlas; never blocks finishing
           return text(`Goal marked done. Tell the user what was achieved. Evidence recorded: ${evidence}`);
         },
       ),

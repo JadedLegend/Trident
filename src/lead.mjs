@@ -3,6 +3,7 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { boardTools, BOARD_TOOL_NAMES } from "./board-tools.mjs";
 import { libraryTools, LIBRARY_TOOL_NAMES } from "./library-tools.mjs";
+import { atlasTools, ATLAS_TOOL_NAMES } from "./atlas-tools.mjs";
 import { subscriptionEnv } from "./claude.mjs";
 
 const LEAD_PROMPT = (cwd, team, guide) => `You are the Lead in Trident, the user's personal multi-agent workspace. You own the user's goal.
@@ -25,6 +26,7 @@ Comparing models:
 - ask_several answers questions only; it does not change files. Use OpenRouter names like "openai/gpt-6.2-sol" exactly as the user gives them, plus "claude" (local) and "codex" (local).
 - Every message starts with a [state] block showing the board. Trust it; it is current.
 The Library: a shared shelf of skills and notes for every workplace (library tools: list, read, write). Your changes become drafts the user saves.
+The Atlas: this project's memory of decisions, requirements, problems and insights (atlas tools). Check it before planning. When the user decides something or the team learns something worth keeping, write a short page; the user reviews it.
 Your working folder is ${cwd}.
 
 ${guide}`;
@@ -32,7 +34,7 @@ ${guide}`;
 // Tools that only read are allowed without asking.
 const READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite"];
 
-export function startLead({ cwd, emit, gate, board, team, askSeveral, library, brief: getBrief = () => "" }) {
+export function startLead({ cwd, emit, gate, board, team, askSeveral, library, atlas, scope, brief: getBrief = () => "" }) {
   const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? ""));
   let toldBrief = brief(); // what the Lead was last told about the project's rules and knowledge
   const inbox = [];
@@ -55,10 +57,14 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, b
       env: subscriptionEnv(),
       // Keep Trident isolated from the user's global Claude Code plugins and hooks (they cost ~100s per start).
       settingSources: [],
-      mcpServers: { board: boardTools(board, team, askSeveral), ...(library && { library: libraryTools(library, "lead") }) },
+      mcpServers: {
+        board: boardTools(board, team, askSeveral, (goal, tasks, evidence) => atlas?.recordGoal(scope, goal, tasks, evidence)),
+        ...(library && { library: libraryTools(library, "lead") }),
+        ...(atlas && { atlas: atlasTools(atlas, scope, "lead") }),
+      },
       strictMcpConfig: true,
       // Board tools only change Trident's own board, so they never need approval.
-      allowedTools: [...READ_ONLY_TOOLS, ...BOARD_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : [])],
+      allowedTools: [...READ_ONLY_TOOLS, ...BOARD_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : []), ...(atlas ? ATLAS_TOOL_NAMES : [])],
       includePartialMessages: true,
       systemPrompt: { type: "preset", preset: "claude_code", append: LEAD_PROMPT(cwd, team, library?.guide() ?? "") + toldBrief },
       canUseTool: async (toolName, input, { signal }) => gate.request({ agent: "lead", toolName, input, signal }),
@@ -88,7 +94,7 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, b
       for (const block of m.message.content) {
         if (block.type === "text" && block.text) emit({ type: "message", agent: "lead", text: block.text });
         // Board tool calls show up on the board itself, not in Activity.
-        if (block.type === "tool_use" && !block.name.startsWith("mcp__board__") && !["ToolSearch", "mcp__library__list", "mcp__library__read"].includes(block.name)) emit({ type: "tool", agent: "lead", toolName: block.name, summary: summarize(block.name, block.input) });
+        if (block.type === "tool_use" && !block.name.startsWith("mcp__board__") && !["ToolSearch", "mcp__library__list", "mcp__library__read", "mcp__atlas__list", "mcp__atlas__read"].includes(block.name)) emit({ type: "tool", agent: "lead", toolName: block.name, summary: summarize(block.name, block.input) });
       }
     } else if (m.type === "result") {
       busy = false;

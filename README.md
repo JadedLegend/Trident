@@ -15,6 +15,10 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
   - Trident looks inside the folder and says what it found: git history, CLAUDE.md or AGENTS.md, the framework and how it starts.
   - You can add rules and knowledge files (notes, briefs, PDFs, images). Every agent in that workplace follows the rules and can read the files.
 - **Overview.** Each workplace has an Overview page with tabs for Team, Rules, Knowledge, Folder and Goals. Change any of them later; rule and knowledge changes reach the agents from their next message or task.
+- **The Atlas.** Each workplace has its own Atlas of short pages (requirements, goals, decisions, problems, sessions, insights), plus a Global one for everything else.
+  - When a goal is finished, Trident writes down what was done.
+  - When you decide something or the team learns something, the Lead writes a page. It waits in Review until you accept it.
+  - You can write and edit pages yourself, and the Overview shows each project's pages.
 - **Ask several.** Put one question to several models and see their answers side by side.
 - **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
 - **Approvals.** Any risky command waits for you: allow once, deny, always allow, always deny.
@@ -55,6 +59,7 @@ Restart Trident afterwards. The model setting is optional (`qwen/qwen3-coder` is
 | `src/` | The engine: server, Lead, team, board, Library, workplaces |
 | `public/` | The web page |
 | `library/` | Your Library notes, drafts and old versions (not committed) |
+| `atlas/` | Each project's Atlas pages, pages waiting for review, old versions (not committed) |
 | `workspace/` | The Main workplace's project folder (not committed) |
 | `workplaces/` | Folders for other workplaces (not committed) |
 | `data/` | Boards, chat history, settings (not committed) |
@@ -85,7 +90,7 @@ Not there yet:
 
 ## Where it's headed
 
-Today Trident is a working base: a Lead and its workers, a Library, separate workplaces, and one chat with the Lead in each. The goal is closer to Band's rooms and agents, plus PandaOS's Atlas and Canvas, with its own twists. Full notes: [docs/ideas-room.md](docs/ideas-room.md).
+Today Trident is a working base: a Lead and its workers, a Library, separate workplaces, and one chat with the Lead in each. The goal is closer to Band's rooms and agents, plus PandaOS's Canvas, with its own twists. Full notes: [docs/ideas-room.md](docs/ideas-room.md).
 
 - **Party cards.** One card per AI across the top, each with its own account, showing how much of its plan and conversation memory is left, and a reasoning slider (low to xhigh).
 - **A shared room.** Agents talk to the whole team by default, and mark a message "just for you" when it's only your business.
@@ -93,7 +98,7 @@ Today Trident is a working base: a Lead and its workers, a Library, separate wor
 - **Status on every reply.** Each agent says roughly how long it will take, who it needs, and what it's waiting on, so nobody sits idle without you knowing why.
 - **Steering.** An agent can push an important message into another agent's running task, within limits so they don't keep interrupting each other.
 - **Models and keys in the app.** Add agents, pick models, and enter keys from the interface.
-- **Atlas and Canvas,** after a proper study of PandaOS. The first study only covered how agents hand work to each other, not the screens.
+- **Canvas:** a board of cards (chats, terminal, browser, notes) for each workplace, as in PandaOS. See [docs/pandaos-canvas-atlas-setup.md](docs/pandaos-canvas-atlas-setup.md).
 
 ## Privacy
 
