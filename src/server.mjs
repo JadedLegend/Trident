@@ -2,6 +2,7 @@
 //   GET  /            the interface
 //   GET  /events      live updates for every workplace (server-sent events); replays history on connect
 //   POST /workplaces  { name, folder?, members?, mode?, rules?, knowledge? }   make a new workplace
+//   GET  /canvas.js, /canvas/image?wp=&file=   POST /canvas/get|save|image   the Canvas
 //   POST /overview/info|update|knowledge/add|knowledge/remove   a workplace's overview
 //   POST /folder/pick|scan|clone                   project setup: choose, check or copy a folder
 //   POST /message     { wp, text }                 send a message to that workplace's Lead
@@ -13,7 +14,7 @@
 //   POST /settings    { maxAgents }                change Trident-wide settings
 import { createServer } from "node:http";
 import { readFileSync, appendFileSync, mkdirSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGate } from "./gate.mjs";
 import { startCodex } from "./codex.mjs";
@@ -70,6 +71,26 @@ createServer(async (req, res) => {
     const send = (code, text) => res.writeHead(code, { "content-type": "text/plain; charset=utf-8" }).end(text ?? "");
     if (req.method === "GET" && req.url === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html());
+    } else if (req.method === "GET" && req.url === "/canvas.js") {
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(readFileSync(join(root, "public", "canvas.js")));
+    } else if (req.method === "GET" && req.url.startsWith("/canvas/image?")) {
+      const q = new URL(req.url, "http://x").searchParams;
+      const path = workplaces.canvasImagePath(q.get("wp"), q.get("file"));
+      if (!path) return send(404);
+      const type = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" }[extname(path).toLowerCase()];
+      // SVGs can carry scripts; this header keeps them inert when shown on their own.
+      res.writeHead(200, { "content-type": type, "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "cache-control": "max-age=31536000, immutable" }).end(readFileSync(path));
+    } else if (req.method === "POST" && req.url.startsWith("/canvas/")) {
+      // Canvas: a workplace's boards of cards (get / save) and images placed on them.
+      const d = await body(req);
+      const action = req.url.slice("/canvas/".length);
+      const r =
+        action === "get" ? workplaces.getCanvas(d.wp) :
+        action === "save" ? workplaces.saveCanvas(d.wp, d.canvas) :
+        action === "image" ? workplaces.addCanvasImage(d.wp, d) :
+        { error: "Unknown canvas action." };
+      if (r.error) return send(400, r.error);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "GET" && req.url === "/ember.css") {
       res.writeHead(200, { "content-type": "text/css; charset=utf-8" }).end(readFileSync(join(root, "public", "ember.css")));
     } else if (req.method === "GET" && req.url === "/events") {

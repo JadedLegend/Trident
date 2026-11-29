@@ -223,10 +223,57 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter, l
     return info(id);
   }
 
+  // ---- Canvas: each workplace's boards of cards, and the images placed on them ----------
+  const canvasFile = (w) => join(wdataOf(w), "canvas.json");
+  const canvasFiles = (w) => join(wdataOf(w), "canvas-files");
+
+  function getCanvas(id) {
+    const w = entry(id);
+    if (!w) return { error: "That workplace doesn't exist." };
+    try { return JSON.parse(readFileSync(canvasFile(w), "utf8")); } catch { return { boards: [] }; }
+  }
+
+  function saveCanvas(id, canvas) {
+    const w = entry(id);
+    if (!w) return { error: "That workplace doesn't exist." };
+    const boards = Array.isArray(canvas?.boards) ? canvas.boards.slice(0, 20) : null;
+    if (!boards) return { error: "Nothing to save." };
+    const text = JSON.stringify({ boards, current: canvas.current ?? null });
+    if (text.length > 2_000_000) return { error: "The canvas is too large to save." };
+    writeFileSync(canvasFile(w), text);
+    return {};
+  }
+
+  // An image dropped on the canvas, kept in the workplace's own data folder.
+  function addCanvasImage(id, { name, base64 }) {
+    const w = entry(id);
+    if (!w) return { error: "That workplace doesn't exist." };
+    const ext = (String(name ?? "").match(/\.(png|jpe?g|gif|webp|svg)$/i)?.[0] ?? "").toLowerCase();
+    if (!ext) return { error: "Use a PNG, JPG, GIF, WebP or SVG image." };
+    const bytes = Buffer.from(String(base64 ?? ""), "base64");
+    if (!bytes.length || bytes.length > 15 * 1024 * 1024) return { error: "The image must be under 15 MB." };
+    mkdirSync(canvasFiles(w), { recursive: true });
+    const file = `${Date.now()}-${randomUUID().slice(0, 6)}${ext}`;
+    writeFileSync(join(canvasFiles(w), file), bytes);
+    return { file };
+  }
+
+  function canvasImagePath(id, file) {
+    const w = entry(id);
+    const name = basename(String(file ?? ""));
+    if (!w || !/^[\w.-]+\.(png|jpe?g|gif|webp|svg)$/i.test(name)) return null;
+    const path = join(canvasFiles(w), name);
+    return existsSync(path) ? path : null;
+  }
+
   for (const w of list) start(w);
   announce();
 
   return {
+    getCanvas,
+    saveCanvas,
+    addCanvasImage,
+    canvasImagePath,
     get: (id) => live.get(id) ?? null,
     all: () => [...live.values()],
     create,

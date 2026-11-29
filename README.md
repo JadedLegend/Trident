@@ -19,6 +19,8 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
   - When a goal is finished, Trident writes down what was done.
   - When you decide something or the team learns something, the Lead writes a page. It waits in Review until you accept it.
   - You can write and edit pages yourself, and the Overview shows each project's pages.
+- **Canvas.** Each workplace has a zoomable board of cards you can drag and resize: the chat with the Lead, the goal, team talk, activity, a browser (for example your dev server), notes, text, images, and frames that group cards.
+  - Keep several canvases per workplace as tabs; each remembers its own layout.
 - **Ask several.** Put one question to several models and see their answers side by side.
 - **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
 - **Approvals.** Any risky command waits for you: allow once, deny, always allow, always deny.
@@ -90,7 +92,7 @@ Not there yet:
 
 ## Where it's headed
 
-Today Trident is a working base: a Lead and its workers, a Library, separate workplaces, and one chat with the Lead in each. The goal is closer to Band's rooms and agents, plus PandaOS's Canvas, with its own twists. Full notes: [docs/ideas-room.md](docs/ideas-room.md).
+Today Trident is a working base: a Lead and its workers, a Library, separate workplaces, and one chat with the Lead in each. The goal is closer to Band's rooms and agents, plus PandaOS's Atlas and Canvas, with its own twists. Full notes: [docs/ideas-room.md](docs/ideas-room.md).
 
 - **Party cards.** One card per AI across the top, each with its own account, showing how much of its plan and conversation memory is left, and a reasoning slider (low to xhigh).
 - **A shared room.** Agents talk to the whole team by default, and mark a message "just for you" when it's only your business.
@@ -98,7 +100,7 @@ Today Trident is a working base: a Lead and its workers, a Library, separate wor
 - **Status on every reply.** Each agent says roughly how long it will take, who it needs, and what it's waiting on, so nobody sits idle without you knowing why.
 - **Steering.** An agent can push an important message into another agent's running task, within limits so they don't keep interrupting each other.
 - **Models and keys in the app.** Add agents, pick models, and enter keys from the interface.
-- **Canvas:** a board of cards (chats, terminal, browser, notes) for each workplace, as in PandaOS. See [docs/pandaos-canvas-atlas-setup.md](docs/pandaos-canvas-atlas-setup.md).
+- **More for the Canvas:** a terminal card, and a browser an agent can drive. See [docs/pandaos-canvas-atlas-setup.md](docs/pandaos-canvas-atlas-setup.md).
 
 ## Privacy
 

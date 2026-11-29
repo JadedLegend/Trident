@@ -144,6 +144,80 @@
   .overview .goals .g-meta { grid-column: 1; font-size: 0.8125rem; color: var(--muted-foreground); }
   .overview .goals .ds-badge { grid-row: 1 / span 2; grid-column: 2; }
   .overview .error { margin: 0; color: var(--destructive); }
+  /* Canvas */
+  .canvas-view { flex: 1; min-height: 100vh; }
+  .cv-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; cursor: grab; background-color: var(--background);
+    background-image: radial-gradient(circle, color-mix(in oklch, var(--foreground) 14%, transparent) 1px, transparent 1.2px); }
+  .cv-stage.panning { cursor: grabbing; }
+  .cv-world { position: absolute; left: 0; top: 0; z-index: 1; transform-origin: 0 0; }
+  .cv-toolbar, .cv-tabbar, .cv-zoombar, .cv-status { z-index: 3; }
+  .cv-empty { z-index: 2; }
+  .cv-card { position: absolute; display: flex; flex-direction: column; border: 0.0625rem solid var(--border); border-radius: var(--radius-lg, var(--radius-md)); background: var(--card, var(--background)); box-shadow: 0 0 0 0.5px var(--border), 0 0.5rem 1.5rem -0.75rem oklch(0 0 0 / 0.6); overflow: hidden; cursor: default; }
+  .cv-card.dragging { box-shadow: 0 0 0 1px var(--ring, var(--primary)), 0 1rem 2rem -1rem oklch(0 0 0 / 0.7); }
+  .cv-head { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 0 0 0.75rem; border-bottom: 0.0625rem solid var(--border); cursor: grab; user-select: none; }
+  .cv-head:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: -0.125rem; }
+  .cv-title { flex: 1; min-width: 0; font-size: 0.875rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cv-close { flex: none; width: 2.75rem; height: 2.75rem; border: 0; background: transparent; color: var(--muted-foreground); font: inherit; cursor: pointer; }
+  .cv-close:hover { color: var(--foreground); }
+  .cv-close:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: -0.25rem; }
+  .cv-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .cv-body.drop { outline: 0.125rem dashed var(--primary); outline-offset: -0.5rem; }
+  .cv-resize { position: absolute; right: 0; bottom: 0; width: 1.25rem; height: 1.25rem; cursor: nwse-resize; touch-action: none;
+    background: linear-gradient(135deg, transparent 50%, var(--muted-foreground) 50%, var(--muted-foreground) 58%, transparent 58%, transparent 70%, var(--muted-foreground) 70%, var(--muted-foreground) 78%, transparent 78%); opacity: 0.6; }
+  .cv-log { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 0.5rem; padding: 0.75rem; font-size: 0.875rem; line-height: 1.45; }
+  .cv-msg { display: grid; gap: 0.25rem; }
+  .cv-msg p { margin: 0; overflow-wrap: anywhere; }
+  .cv-msg .cv-who { font-size: 0.75rem; font-weight: 600; color: var(--muted-foreground); }
+  .cv-msg.you { padding: 0.5rem 0.75rem; border-radius: var(--radius-md); background: var(--muted); }
+  .cv-compose { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 0.0625rem solid var(--border); }
+  .cv-compose textarea { flex: 1; min-width: 0; min-height: 2.75rem; resize: none; }
+  .cv-compose .ds-btn, .cv-url .ds-btn, .cv-log .ds-btn { min-height: 2.75rem; }
+  .cv-hint { margin: 0; font-size: 0.8125rem; color: var(--muted-foreground); }
+  .cv-line { margin: 0; overflow-wrap: anywhere; }
+  .cv-line.auto { color: var(--muted-foreground); font-size: 0.8125rem; }
+  .cv-line.mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.75rem; }
+  .cv-goal { display: grid; gap: 0.5rem; justify-items: start; }
+  .cv-tasks { display: grid; gap: 0.375rem; margin: 0; padding: 0; list-style: none; }
+  .cv-tasks li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+  .cv-note .cv-body { background: color-mix(in oklch, var(--pop-yellow, oklch(0.9 0.085 92)) 18%, var(--card, var(--background))); }
+  .cv-note-text, .cv-text-text { flex: 1; width: 100%; box-sizing: border-box; padding: 0.75rem; border: 0; resize: none; background: transparent; color: var(--foreground); font: inherit; line-height: 1.5; }
+  .cv-text-text { font-size: 1.25rem; font-weight: 600; }
+  .cv-note-text:focus-visible, .cv-text-text:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: -0.25rem; }
+  .cv-text { background: transparent; box-shadow: none; border-style: dashed; }
+  .cv-frame-card, .cv-card.cv-frame { background: color-mix(in oklch, var(--muted) 35%, transparent); border-style: dashed; box-shadow: none; }
+  .cv-frame-title { flex: 1; min-width: 0; min-height: 2.75rem; border: 0; background: transparent; color: var(--foreground); font: inherit; font-weight: 600; font-size: 0.875rem; }
+  .cv-frame-title:focus-visible { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: -0.25rem; }
+  .cv-url { display: flex; gap: 0.5rem; padding: 0.5rem; border-bottom: 0.0625rem solid var(--border); }
+  .cv-url .ds-input { flex: 1; min-width: 0; min-height: 2.75rem; }
+  .cv-body > .cv-hint { padding: 0.75rem; }
+  .cv-body iframe.cv-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+  .cv-img { width: 100%; height: 100%; object-fit: contain; }
+  .cv-image .cv-body { align-items: center; justify-content: center; gap: 0.5rem; }
+  .cv-pick { position: relative; overflow: hidden; min-height: 2.75rem; }
+  .cv-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .cv-pick:focus-within { outline: 0.125rem solid var(--ring, var(--primary)); outline-offset: 0.125rem; }
+  .cv-top { position: absolute; left: 1rem; right: 1rem; top: 1rem; z-index: 3; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; pointer-events: none; }
+  .cv-top > * { pointer-events: auto; }
+  .cv-toolbar { position: relative; display: flex; gap: 0.5rem; padding: 0.25rem; border-radius: var(--radius-lg, var(--radius-md)); background: var(--card, var(--background)); box-shadow: 0 0 0 0.5px var(--border); }
+  .cv-heading { margin: 0 0.5rem 0 0; align-self: center; max-width: 12rem; font-size: 1rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cv-toolbar .ds-btn, .cv-zoombar .ds-btn, .cv-tabbar .ds-btn { min-height: 2.75rem; }
+  .cv-menu { position: absolute; left: 0; top: calc(100% + 0.5rem); z-index: 5; display: grid; gap: 0.125rem; width: 18rem; padding: 0.375rem; box-shadow: 0 0 0 0.5px var(--border), 0 0.75rem 1.5rem -0.75rem oklch(0 0 0 / 0.7); }
+  .cv-menu[hidden] { display: none; }
+  .cv-menu-item { display: grid; gap: 0.125rem; min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
+  .cv-menu-item:hover, .cv-menu-item:focus-visible { background: var(--muted); outline: none; }
+  .cv-menu-name { font-weight: 600; font-size: 0.875rem; }
+  .cv-menu-desc { font-size: 0.8125rem; color: var(--muted-foreground); }
+  .cv-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-inline: auto; }
+  .cv-tabbar .ds-tabs { flex-wrap: wrap; box-shadow: 0 0 0 0.5px var(--border); }
+  .cv-rename { width: 10rem; min-height: 2.75rem; }
+  .cv-confirm { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.5rem; border-radius: var(--radius-md); background: var(--card, var(--background)); font-size: 0.875rem; }
+  .cv-confirm[hidden] { display: none; }
+  .cv-zoombar { position: absolute; left: 50%; bottom: 1rem; transform: translateX(-50%); display: flex; gap: 0.25rem; padding: 0.25rem; border-radius: var(--radius-lg, var(--radius-md)); background: var(--card, var(--background)); box-shadow: 0 0 0 0.5px var(--border); }
+  .cv-zoombar .cv-zoom { min-width: 4.5rem; font-variant-numeric: tabular-nums; }
+  .cv-empty { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); margin: 0; max-width: 24rem; text-align: center; color: var(--muted-foreground); }
+  .cv-status { position: absolute; left: 50%; bottom: 4.5rem; transform: translateX(-50%); margin: 0; padding: 0.5rem 0.75rem; border-radius: var(--radius-md); background: var(--card, var(--background)); color: var(--destructive); box-shadow: 0 0 0 0.5px var(--border); }
+  @media (prefers-reduced-motion: no-preference) { .cv-card.dragging { transition: box-shadow 120ms ease-out; } }
+
   /* Atlas */
   .atlas-scope { width: auto; min-height: 2.75rem; padding-block: 0; }
   .atlas-search { padding: 0 0.25rem; }
@@ -417,6 +491,7 @@
   <header class="top">
     <div class="title-row">
       <h1 id="wp-title">Trident</h1>
+      <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" id="open-canvas">Canvas</button>
       <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" id="open-overview">Overview</button>
     </div>
     <div class="team" role="status" aria-label="Team">
@@ -549,6 +624,33 @@
     </section>
 
     <p class="error" id="ov-error" role="alert" hidden></p>
+  </div>
+ </section>
+
+ <section class="pageview canvas-view" id="canvas-view" aria-labelledby="canvas-title" hidden>
+  <div class="cv-stage" id="cv-stage">
+    <div class="cv-world" id="cv-world"></div>
+    <p class="cv-empty" id="cv-empty" hidden>An empty canvas. Use <strong>+ Add</strong> to put a chat, a browser, notes or images on it.</p>
+    <div class="cv-top">
+    <div class="cv-toolbar">
+      <button type="button" class="ds-btn ds-btn-ghost" id="cv-chat">← Chat</button>
+      <h1 class="cv-heading" id="canvas-title">Canvas</h1>
+      <button type="button" class="ds-btn ds-btn-outline" id="cv-add" aria-haspopup="menu" aria-expanded="false" aria-controls="cv-menu">+ Add</button>
+      <div class="cv-menu ds-card" id="cv-menu" role="menu" aria-label="Add to the canvas" hidden></div>
+    </div>
+    <div class="cv-tabbar">
+      <div class="ds-tabs" id="cv-tabs" aria-label="Canvases"></div>
+      <button type="button" class="ds-btn ds-btn-ghost" id="cv-remove" hidden>Remove canvas</button>
+      <span class="cv-confirm" id="cv-remove-confirm" hidden>Remove this canvas? <button type="button" class="ds-btn ds-btn-destructive yes">Remove</button> <button type="button" class="ds-btn ds-btn-ghost no">Keep</button></span>
+    </div>
+    </div>
+    <div class="cv-zoombar" role="group" aria-label="Zoom">
+      <button type="button" class="ds-btn ds-btn-ghost" id="cv-zoom-out" aria-label="Zoom out">−</button>
+      <button type="button" class="ds-btn ds-btn-ghost cv-zoom" id="cv-zoom" aria-label="Zoom to 100%">100%</button>
+      <button type="button" class="ds-btn ds-btn-ghost" id="cv-zoom-in" aria-label="Zoom in">+</button>
+      <button type="button" class="ds-btn ds-btn-ghost" id="cv-fit">Fit</button>
+    </div>
+    <p class="cv-status" id="cv-status" role="alert" hidden></p>
   </div>
  </section>
 
@@ -780,7 +882,7 @@ function renderSidebar() {
   const list = $("wp-list");
   list.replaceChildren();
   for (const w of workplaceList) {
-    const here = w.id === current && (view === "workplace" || view === "overview");
+    const here = w.id === current && (view === "workplace" || view === "overview" || view === "canvas");
     const b = el("button", "wp" + (here ? " current" : ""));
     b.type = "button";
     b.setAttribute("aria-current", here ? "page" : "false");
@@ -825,6 +927,7 @@ function switchTo(id) {
   for (const e of allEvents) if (!e.wp || e.wp === id) apply(e);
   renderSidebar();
   renderNow();
+  if (typeof canvasOpen === "function" && view === "canvas") canvasOpen();
 }
 
 const seen = new Set();
@@ -850,7 +953,7 @@ new EventSource("/events").onmessage = (ev) => {
   if (e.type === "library") { library = e; renderLibrary(); return; }
   if (e.type === "atlas") { atlasData = e; renderAtlas(); if (view === "overview") drawOverview(); return; }
   if (e.type === "settings") { renderSettings(e.settings); return; }
-  if (!e.wp || e.wp === current) { apply(e); renderNow(); }
+  if (!e.wp || e.wp === current) { apply(e); renderNow(); if (typeof canvasEvent === "function") canvasEvent(e); }
   renderSidebar();
 };
 
@@ -862,6 +965,7 @@ function showView(v) {
   $("overview-view").hidden = v !== "overview";
   $("library-view").hidden = v !== "library";
   $("atlas-view").hidden = v !== "atlas";
+  $("canvas-view").hidden = v !== "canvas";
   $("open-atlas").classList.toggle("current", v === "atlas");
   $("open-atlas").setAttribute("aria-current", v === "atlas" ? "page" : "false");
   $("settings-view").hidden = v !== "settings";
@@ -873,6 +977,7 @@ function showView(v) {
   if (v === "library") { renderLibrary(); post("/library/refresh"); } // notes may have changed outside Trident (Obsidian, Joplin)
   if (v === "settings") post("/library/refresh");
   if (v === "overview") loadOverview();
+  if (v === "canvas") canvasOpen();
   if (v === "atlas") { renderAtlas(); post("/atlas/refresh"); } // pages may have been changed outside Trident
 }
 $("open-library").addEventListener("click", () => showView("library"));
@@ -1624,6 +1729,7 @@ for (const t of ovTabs) {
 }
 
 $("open-overview").addEventListener("click", () => showView("overview"));
+$("open-canvas").addEventListener("click", () => showView("canvas"));
 $("overview-chat").addEventListener("click", () => showView("workplace"));
 
 $("ov-team-save").addEventListener("click", async (ev) => {
@@ -1898,5 +2004,6 @@ $("atlas-search").addEventListener("input", (ev) => { atlasState.query = ev.targ
 $("atlas-new").addEventListener("click", () => drawAtlasEditor({ scope: atlasState.scope === "all" ? "global" : atlasState.scope, kind: "decisions", title: "", text: "" }));
 $("ov-atlas-open").addEventListener("click", () => overview && openAtlas(overview.id));
 </script>
+<script src="/canvas.js"></script>
 </body>
 </html>
