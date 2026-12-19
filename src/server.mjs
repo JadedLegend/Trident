@@ -11,7 +11,7 @@
 //   POST /interrupt   { wp }                       stop that Lead's current turn
 //   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
-//   POST /settings    { maxAgents?, models? }      change Trident-wide settings (models: { lead, claude, codex, openrouter })
+//   POST /settings    { maxAgents?, permissions?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
 import { createServer } from "node:http";
@@ -49,8 +49,8 @@ function emit(event) {
   for (const res of clients) res.write(line);
 }
 
-const gate = createGate({ rulesFile: join(dataDir, "rules.json"), emit });
 const settings = openSettings({ file: join(dataDir, "settings.json"), emit });
+const gate = createGate({ rulesFile: join(dataDir, "rules.json"), emit, level: () => settings.get().permissions });
 // OpenRouter can change while Trident runs (a key added or removed, another model), so everyone reads it through getOpenrouter.
 let openrouter = openRouterConfig({ model: settings.get().models.openrouter }); // null until there's a key
 const getOpenrouter = () => openrouter;
@@ -188,6 +188,7 @@ createServer(async (req, res) => {
     } else if (req.method === "POST" && req.url === "/settings") {
       const changes = await body(req);
       const before = { ...settings.get().models };
+      const beforePermissions = settings.get().permissions;
       // A new OpenRouter model is checked first (it must exist and use tools).
       const orModel = changes.models?.openrouter;
       let nextOr = null;
@@ -204,6 +205,10 @@ createServer(async (req, res) => {
         party.openrouterUsage();
       }
       if (r.settings.models.lead !== before.lead) workplaces.leadModelChanged();
+      if (r.settings.permissions !== beforePermissions) {
+        workplaces.permissionsChanged();
+        if (r.settings.permissions === "off") gate.releaseAll(); // nothing waits for you at "off"
+      }
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r.settings));
     } else if (req.method === "GET" && req.url === "/models") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(await catalog()));

@@ -9,6 +9,7 @@ import { libraryTools, LIBRARY_TOOL_NAMES } from "./library-tools.mjs";
 import { atlasTools, ATLAS_TOOL_NAMES } from "./atlas-tools.mjs";
 import { claudeSession } from "./claude.mjs";
 import { createWorktree, changes, mergeBranch, removeWorktree } from "./git.mjs";
+import { claudePermissions, codexPermissions, DEFAULT_LEVEL } from "./permissions.mjs";
 
 export const NAMES = { claude: "Claude", codex: "Codex", openrouter: "OpenRouter" };
 const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
@@ -34,6 +35,8 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
   const unavailable = (w) => (w === "codex" ? codex.unavailableReason() : null);
   const checkersFor = (w) => [...workers.filter((x) => x !== w && x !== "claude" && !unavailable(x)), ...(w !== "claude" ? ["claude"] : [])];
 
+  // How much agents ask before acting (Settings), read when each task or check starts.
+  const permissionLevel = () => settings?.get().permissions ?? DEFAULT_LEVEL;
   const status = (agent, state, task) => emit({ type: "status", agent, state, task });
   const activity = (agent, toolName, summary) => emit({ type: "tool", agent, toolName, summary });
 
@@ -76,6 +79,8 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
         `The shared Library (library tools: list, read, write) holds skills and notes; use it whenever it helps.\n` +
         (atlas ? `This project's Atlas (atlas tools: list, read, write) holds what was decided and learned before; check it when it matters.\n` : "") +
         `\n${library?.guide() ?? ""}`,
+      permissions: claudePermissions(permissionLevel(), { readOnly }),
+      ...(readOnly && { disallowedTools: [...EDIT_TOOLS] }), // checkers can't use edit tools at any level
       allowedTools: [...READ_TOOLS, ...TALK_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : []), ...(atlas ? ATLAS_TOOL_NAMES : [])],
       ...(agent === "claude" && effortOf(agent) && { effort: effortOf(agent) }), // OpenRouter models don't all take an effort level
       onMemory: (used) => party?.memory(scope, agent, used),
@@ -104,7 +109,7 @@ export function startTeam({ workspace, worktreeRoot, emit, gate, board, codex, o
     const files = new Map(); // fileChange item id -> paths, for approval prompts
     const t = await codex.thread({
       cwd: dir,
-      sandbox: readOnly ? "read-only" : "workspace-write",
+      ...codexPermissions(permissionLevel(), { readOnly }),
       effort: effortOf("codex") ?? "medium",
       model: modelOf("codex") || undefined,
       onUsage: (used) => party?.memory(scope, "codex", used),

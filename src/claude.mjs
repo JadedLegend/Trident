@@ -13,7 +13,9 @@ export function subscriptionEnv() {
 // Tokens one request sent to the model, counting cached parts: the conversation's current size.
 export const contextTokens = (u) => (u ? (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0) : 0);
 
-export function claudeSession({ cwd, instructions, allowedTools, canUseTool, onToolUse, model, env, mcpServers = {}, effort, onMemory, onRateLimit }) {
+// `permissions`: { permissionMode, allowDangerouslySkipPermissions } from permissions.mjs; without it every
+// unlisted tool goes through canUseTool. `disallowedTools` are refused at every level (checkers' edit tools).
+export function claudeSession({ cwd, instructions, allowedTools, disallowedTools, canUseTool, onToolUse, model, env, mcpServers = {}, effort, onMemory, onRateLimit, permissions = { permissionMode: "default" } }) {
   const inbox = [];
   let wake = null;
   let waiting = null; // the run() currently waiting for a reply
@@ -37,6 +39,8 @@ export function claudeSession({ cwd, instructions, allowedTools, canUseTool, onT
       mcpServers,
       strictMcpConfig: true,
       allowedTools,
+      ...(disallowedTools && { disallowedTools }),
+      ...permissions,
       systemPrompt: { type: "preset", preset: "claude_code", append: instructions },
       canUseTool,
       ...(model && { model }),

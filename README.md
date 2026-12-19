@@ -27,7 +27,11 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
   - Keep several canvases per workplace as tabs; each remembers its own layout.
 - **Ask several.** Put one question to several models and see their answers side by side.
 - **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
-- **Approvals.** Any risky command waits for you: allow once, deny, always allow, always deny.
+- **Permissions.** In **Settings**, pick how much agents ask before they act:
+  - **Ask:** before commands and file changes.
+  - **Auto** (the default): a safety check decides, and you're asked only when it's unsure.
+  - **Off:** agents never ask.
+  - When something does ask, you can allow once, deny, always allow or always deny. "Always" covers a kind of action, such as every `git status` or every change in one folder, and the card says what it covers. Checkers can't use the file-editing tools at any level.
 
 ## Requirements
 

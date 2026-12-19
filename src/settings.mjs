@@ -1,10 +1,12 @@
 // Trident-wide settings the user changes on the Settings screen, kept in data/settings.json.
 // Keys are never kept here (see openrouter.mjs): this whole object is sent to the screen.
 import { readFileSync, writeFileSync } from "node:fs";
+import { LEVELS, DEFAULT_LEVEL } from "./permissions.mjs";
 
 // maxAgents: how many workers may be working at the same moment, per workplace.
 // models: which model each agent uses; empty means that service's default.
-const DEFAULTS = { maxAgents: 3, models: { lead: "", claude: "", codex: "", openrouter: "" } };
+// permissions: how much agents ask before acting (ask, auto or off; see permissions.mjs).
+const DEFAULTS = { maxAgents: 3, permissions: DEFAULT_LEVEL, models: { lead: "", claude: "", codex: "", openrouter: "" } };
 export const MODEL_AGENTS = Object.keys(DEFAULTS.models);
 
 export function openSettings({ file, emit }) {
@@ -22,6 +24,10 @@ export function openSettings({ file, emit }) {
         const n = Math.round(Number(changes.maxAgents));
         if (!(n >= 1 && n <= 10)) return { error: "Pick a number from 1 to 10." };
         s.maxAgents = n;
+      }
+      if ("permissions" in changes) {
+        if (!LEVELS.includes(changes.permissions)) return { error: "Pick Ask, Auto or Off." };
+        s.permissions = changes.permissions;
       }
       if (changes.models && typeof changes.models === "object") {
         for (const [agent, id] of Object.entries(changes.models)) {

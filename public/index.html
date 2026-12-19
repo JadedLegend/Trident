@@ -770,6 +770,20 @@
       <div id="key-box"></div>
       <p class="saved" id="set-key-saved" role="status"></p>
     </section>
+    <section aria-labelledby="set-perm-title">
+      <h2 class="ds-section-title" id="set-perm-title">Permissions</h2>
+      <p class="hint">How much agents ask before they act. <strong>Ask</strong>: before commands and file changes. <strong>Auto</strong>: a safety check decides and asks you only when it's unsure. <strong>Off</strong>: never asks. Checkers can't use the file-editing tools at any level.</p>
+      <div class="ds-field">
+        <label class="ds-label" for="set-perm">Agents ask</label>
+        <select class="ds-select ds-input" id="set-perm" aria-describedby="set-perm-hint">
+          <option value="ask">Ask every time</option>
+          <option value="auto">Auto: ask only when unsure</option>
+          <option value="off">Off: never ask</option>
+        </select>
+      </div>
+      <p class="hint" id="set-perm-hint">The Lead switches right away; workers from their next task.</p>
+      <p class="saved" id="set-perm-saved" role="status"></p>
+    </section>
     <section aria-labelledby="set-agents-title">
       <h2 class="ds-section-title" id="set-agents-title">Agents working at once</h2>
       <p class="hint">Per workplace. Extra tasks wait in line.</p>
@@ -890,7 +904,11 @@ function addApproval(a) {
       <button class="ds-btn ds-btn-outline" data-d="deny">Deny</button>
       <button class="ds-btn ds-btn-ghost" data-d="always-allow">Always allow this</button>
       <button class="ds-btn ds-btn-ghost" data-d="always-deny">Always deny this</button>
-    </div>`;
+    </div>
+    <p class="hint covers"></p>`;
+  // Say what an "always" answer covers: a kind of command, a folder, or a whole tool.
+  if (a.covers) card.querySelector(".covers").textContent = `"Always" covers ${a.covers}.`;
+  else card.querySelector(".covers").remove();
   card.querySelector(".ds-card-title").textContent = `${NAMES[a.agent] ?? "Lead"} wants to ${a.toolName === "Command" ? "run a command" : "use " + a.toolName}`;
   card.querySelector("code").textContent = a.summary;
   // For file writes and edits, show what will be written.
@@ -1237,6 +1255,7 @@ var currentSettings = { models: {} };
 function renderSettings(s) {
   currentSettings = s;
   $("set-agents").value = String(s.maxAgents);
+  $("set-perm").value = s.permissions ?? "auto";
   renderModels();
 }
 
@@ -1356,6 +1375,11 @@ function renderKey(editing = false) {
   if (editing) form.querySelector("input").focus();
 }
 renderKey();
+const PERM_SAVED = { ask: "Saved. Agents ask before every command and file change.", auto: "Saved. A safety check decides; you're asked only when it's unsure.", off: "Saved. Agents won't ask. Anything waiting for you went ahead." };
+$("set-perm").addEventListener("change", async (ev) => {
+  const res = await post("/settings", { permissions: ev.target.value });
+  $("set-perm-saved").textContent = res.ok ? PERM_SAVED[ev.target.value] : await res.text();
+});
 $("set-agents").addEventListener("change", async (ev) => {
   const res = await post("/settings", { maxAgents: Number(ev.target.value) });
   $("set-agents-saved").textContent = res.ok ? `Saved. Up to ${ev.target.value} at once, starting with the next task.` : await res.text();
