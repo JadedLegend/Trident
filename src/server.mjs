@@ -1,4 +1,4 @@
-// Trident engine: a local web server on 127.0.0.1 only.
+// Trident engine: a local web server on 127.0.0.1 only. Changes are taken only from Trident's own page (guard.mjs).
 //   GET  /            the interface
 //   GET  /events      live updates for every workplace (server-sent events); replays history on connect
 //   POST /workplaces  { name, folder?, members?, mode?, rules?, knowledge? }   make a new workplace
@@ -28,6 +28,7 @@ import { openLibrary } from "./library.mjs";
 import { openAtlas } from "./atlas.mjs";
 import { openSettings } from "./settings.mjs";
 import { scanFolder, cloneRepo, pickFolder } from "./project-setup.mjs";
+import { guard } from "./guard.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = join(root, "data");
@@ -82,9 +83,10 @@ async function body(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   try {
     const send = (code, text) => res.writeHead(code, { "content-type": "text/plain; charset=utf-8" }).end(text ?? "");
+    if (guard(req, res, server.address().port)) return; // only Trident's own page may (see guard.mjs)
     if (req.method === "GET" && req.url === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html());
     } else if (req.method === "GET" && req.url === "/canvas.js") {
@@ -95,7 +97,7 @@ createServer(async (req, res) => {
       if (!path) return send(404);
       const type = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" }[extname(path).toLowerCase()];
       // SVGs can carry scripts; this header keeps them inert when shown on their own.
-      res.writeHead(200, { "content-type": type, "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "cache-control": "max-age=31536000, immutable" }).end(readFileSync(path));
+      res.writeHead(200, { "content-type": type, "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'", "cache-control": "max-age=31536000, immutable" }).end(readFileSync(path));
     } else if (req.method === "POST" && req.url.startsWith("/canvas/")) {
       // Canvas: a workplace's boards of cards (get / save) and images placed on them.
       const d = await body(req);
@@ -266,4 +268,5 @@ createServer(async (req, res) => {
   } catch (err) {
     res.writeHead(500).end(String(err?.message ?? err));
   }
-}).listen(PORT, "127.0.0.1", () => console.log(`Trident running at http://127.0.0.1:${PORT}`));
+});
+server.listen(PORT, "127.0.0.1", () => console.log(`Trident running at http://127.0.0.1:${server.address().port}`));

@@ -358,23 +358,30 @@ function fillBrowser(c, body) {
   const open = el("a", "ds-btn ds-btn-ghost", "Open");
   open.target = "_blank";
   open.rel = "noopener";
-  open.hidden = !c.data.url;
   open.title = "Open in your browser, for sites that won't show inside a card";
-  if (c.data.url) open.href = c.data.url;
   bar.append(input, go, open);
   const frame = el("iframe", "cv-frame");
   frame.title = "Browser card";
   // Pages run sandboxed: they can't reach Trident's page or open new windows by themselves.
+  // That holds only for other addresses, so Trident's own address is never shown here (see cardAddress).
   frame.setAttribute("sandbox", "allow-scripts allow-forms allow-same-origin allow-popups");
   frame.referrerPolicy = "no-referrer";
   const hint = el("p", "cv-hint", "Type an address, like your dev server.");
-  if (c.data.url) { frame.src = c.data.url; hint.hidden = true; } else frame.hidden = true;
+  const saved = c.data.url ? cardAddress(c.data.url) : null; // a saved address is checked again, too
+  if (saved?.url) { frame.src = saved.url; hint.hidden = true; } else frame.hidden = true;
+  open.hidden = !saved?.url;
+  if (saved?.url) open.href = saved.url; else open.removeAttribute("href");
   bar.addEventListener("submit", (ev) => {
     ev.preventDefault();
     let url = input.value.trim();
     if (!url) return;
-    if (!/^https?:\/\//i.test(url)) url = (/^(localhost|127\.0\.0\.1)/i.test(url) ? "http://" : "https://") + url;
-    if (url.startsWith(location.origin)) { cvStatus("That's Trident itself. Use another address."); return; }
+    // Only a bare address like "example.com" or "localhost:3000/app" gets http(s):// added. Anything else
+    // (ftp://, mailto:, javascript:...) is checked as typed, and cardAddress refuses what isn't http(s).
+    const bare = /^[a-z\d.-]+(:\d+)?([/?#].*)?$/i.test(url);
+    if (bare) url = (/^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url) ? "http://" : "https://") + url;
+    const checked = cardAddress(url);
+    if (checked.problem) { cvStatus(checked.problem); return; }
+    url = checked.url;
     c.data.url = url;
     input.value = url;
     frame.src = url;
@@ -386,6 +393,17 @@ function fillBrowser(c, body) {
   });
   bar.addEventListener("pointerdown", (ev) => ev.stopPropagation());
   body.append(bar, hint, frame);
+}
+
+// What a browser card may show: ordinary web pages (http or https), never Trident itself under either of
+// its names, because a page from Trident's own address could step out of the card's sandbox.
+function cardAddress(text) {
+  let u;
+  try { u = new URL(text); } catch { return { problem: "That isn't a web address." }; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return { problem: "Only web addresses (http or https) can be shown here." };
+  const own = ["127.0.0.1", "localhost"].map((name) => { const o = new URL(location.href); o.hostname = name; return o.origin; });
+  if (own.includes(u.origin)) return { problem: "That's Trident itself. Use another address." };
+  return { url: u.href };
 }
 
 function fillImage(c, body) {
