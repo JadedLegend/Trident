@@ -7,16 +7,34 @@ import { tmpdir } from "node:os";
 import { commandKinds, rulesFor, covered, blocked, upgradeRule } from "../src/permissions.mjs";
 import { openSettings } from "../src/settings.mjs";
 import { createGate } from "../src/gate.mjs";
+import { LEVELS, claudePermissions, codexPermissions } from "../src/permissions.mjs";
+
+test("four permission choices survive restart and preserve checker limits", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "trident-modes-")), "settings.json");
+  const load = () => openSettings({ file, emit: () => {} });
+  assert.equal(load().get().permissions, "auto");
+  assert.deepEqual(LEVELS, ["ask", "edits", "auto", "off"]);
+  assert.deepEqual(LEVELS.map(l => claudePermissions(l).permissionMode), ["default", "acceptEdits", "auto", "bypassPermissions"]);
+  assert.deepEqual(LEVELS.map(l => codexPermissions(l).approvalPolicy), ["untrusted", "untrusted", "on-request", "never"]);
+  for (const permissions of LEVELS) {
+    load().set({ permissions });
+    assert.equal(load().get().permissions, permissions);
+    assert.equal(codexPermissions(permissions, {readOnly:true}).sandbox, "read-only");
+    assert.ok(["auto", "default"].includes(claudePermissions(permissions, {readOnly:true}).permissionMode));
+  }
+});
 
 const allowed = (rules, command, tool = "PowerShell") => covered(rules, tool, { command });
 
-test("script approvals and quoted paths stay exact; CR separates commands", () => {
+test("remember each npm script, keep quoted paths exact and separate CR commands", () => {
   for (const command of ['"C:\\Program Files\\Tool.exe" build', 'npm run build', 'npm run-script build']) {
     const { rules } = rulesFor("Command", { command });
-    assert.deepEqual(rules, [`Exact: ${command}`]);
+    if (command.startsWith('"')) assert.deepEqual(rules, [`Exact: ${command}`]);
+    else assert.equal(allowed(rules, `${command} -- --verbose`), true);
     assert.equal(allowed(rules, command.replace("build", "test")), false);
   }
   assert.deepEqual(commandKinds("echo hello\rgit status"), ["echo", "git status"]);
+  assert.equal(blocked(["Command: npm run"], "Command", {command:"npm run build"}), true);
 });
 
 test("ordinary commands are named by the programs they run", () => {

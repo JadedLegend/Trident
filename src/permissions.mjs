@@ -1,6 +1,7 @@
 // How much the agents ask before acting, chosen on the Settings screen.
 //
 //   ask   every command and file change outside a worker's own copy waits for you (Trident's old behaviour)
+//   edits Claude accepts project edits; Codex keeps its workspace and command checks
 //   auto  a safety check decides; you're asked only when it can't tell (like Claude Code's auto mode)
 //   off   nothing asks; agents just do it
 //
@@ -8,21 +9,25 @@
 import { win32 } from "node:path";
 import { statSync } from "node:fs";
 
-export const LEVELS = ["ask", "auto", "off"];
+export const LEVELS = ["ask", "edits", "auto", "off"];
 export const DEFAULT_LEVEL = "auto";
 
 // Options for a Claude session at this level. bypassPermissions is always unlocked, so the
 // long-lived Lead can switch to "off" later without restarting.
 export function claudePermissions(level, { readOnly = false } = {}) {
-  const mode = level === "ask" ? "default" : level === "off" && !readOnly ? "bypassPermissions" : "auto";
+  let mode = "default";
+  if (level === "edits" && !readOnly) mode = "acceptEdits";
+  if (level === "auto" || (level === "off" && readOnly)) mode = "auto";
+  if (level === "off" && !readOnly) mode = "bypassPermissions";
   return { permissionMode: mode, allowDangerouslySkipPermissions: true };
 }
 
 // Options for a Codex thread at this level.
 export function codexPermissions(level, { readOnly = false } = {}) {
-  if (readOnly) return { sandbox: "read-only", approvalPolicy: level === "ask" ? "untrusted" : "never" };
+  const askCommands = level === "ask" || level === "edits";
+  if (readOnly) return { sandbox: "read-only", approvalPolicy: askCommands ? "untrusted" : "never" };
   if (level === "off") return { sandbox: "danger-full-access", approvalPolicy: "never" };
-  return { sandbox: "workspace-write", approvalPolicy: level === "ask" ? "untrusted" : "on-request" };
+  return { sandbox: "workspace-write", approvalPolicy: askCommands ? "untrusted" : "on-request" };
 }
 
 // ---- What "always allow" covers ---------------------------------------------------
@@ -119,7 +124,12 @@ export function commandKinds(command) {
     const before = words.slice(1, at === -1 ? undefined : at);
     if (before.some((w) => !FLAG_ONLY.has(w.toLowerCase()) && !w.includes("="))) return []; // "git -C dir status"
     const second = (at === -1 ? "" : words[at]).toLowerCase(); // npx -y pkg -> "npx pkg"
-    if (first === "npm" && (second === "run" || second === "run-script")) return [];
+    if (first === "npm" && (second === "run" || second === "run-script")) {
+      const script = words[at + 1];
+      if (!/^[\w][\w:.-]*$/.test(script ?? "")) return [];
+      kinds.add(`npm ${second} ${script}`);
+      continue;
+    }
     kinds.add(/^[a-z@][\w@./-]*$/.test(second) ? `${first} ${second}` : first);
   }
   return [...kinds].sort();
@@ -174,7 +184,7 @@ export function blocked(list, toolName, input = {}) {
     if (list.includes(`Exact: ${String(input.command)}`)) return true;
     const kinds = commandKinds(input.command);
     const denied = list.filter((r) => r.startsWith("Kind: ") || r.startsWith("Command: ")).map((r) => r.slice(r.indexOf(": ") + 2));
-    if (kinds.length) return kinds.some((k) => denied.includes(k));
+    if (kinds.length) return kinds.some((k) => denied.includes(k) || (k.startsWith("npm run") && denied.includes(k.split(" ", 2).join(" "))));
     const words = String(input.command).toLowerCase();
     return denied.some((d) => new RegExp(`(^|[^\\w-])${d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")}($|[^\\w-])`).test(words));
   }
@@ -183,7 +193,7 @@ export function blocked(list, toolName, input = {}) {
 
 // Older releases used Command: for both exact commands and kinds. Never widen an
 // ambiguous approval or narrow an existing program-wide denial.
-const NEW_RULE = /^(?:Kind: [a-z][\w.-]*(?: [a-z@][\w@./-]*)?|Exact: [\s\S]*|Edit in: .*|Tool: .*)$/;
+const NEW_RULE = /^(?:Kind: npm run(?:-script)? [\w][\w:.-]*|Kind: [a-z][\w.-]*(?: [a-z@][\w@./-]*)?|Exact: [\s\S]*|Edit in: .*|Tool: .*)$/;
 export function upgradeRule(rule, deny = false) {
   if (deny && /^Command: [a-z][\w.-]*(?: [a-z@][\w@./-]*)?$/.test(rule)) return [rule];
   if (NEW_RULE.test(rule)) return [rule];
