@@ -36,7 +36,7 @@ function Get-RunningRoot([int]$Tries = 1) {
   if (-not (Test-PortOpen)) { return $null }
   for ($i = 0; $i -lt $Tries; $i++) {
     try {
-      $reply = Invoke-WebRequest -Uri "$url/about" -TimeoutSec 5 -UseBasicParsing
+      $reply = Invoke-WebRequest -Uri "$url/about" -Headers @{ 'X-Trident-Local' = '1' } -TimeoutSec 5 -UseBasicParsing
       $about = [System.Text.Encoding]::UTF8.GetString($reply.RawContentStream.ToArray()) | ConvertFrom-Json # the folder may have any letters
       if ($about.app -eq 'trident') { return [string]$about.root }
       return $null
