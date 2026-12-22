@@ -429,6 +429,11 @@
     .top, .needs, .composer { padding-inline: 1rem; }
     .log { padding: 1rem; }
   }
+    #perm-options { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
+    #perm-options label { display: flex; align-items: baseline; gap: 10px; padding: 10px 8px; border-radius: 8px; cursor: pointer; }
+    #perm-options label:has(:checked) { background: color-mix(in srgb, currentColor 8%, transparent); }
+    #perm-options input { width: 1em; height: 1em; flex: none; margin: 0; }
+    #perm-options strong { display: block; }
 </style>
 </head>
 <body>
@@ -770,6 +775,21 @@
       <div id="key-box"></div>
       <p class="saved" id="set-key-saved" role="status"></p>
     </section>
+    <section aria-labelledby="set-perm-title">
+      <h2 class="ds-section-title" id="set-perm-title">Permissions</h2>
+      <form id="set-perm" method="post" action="/settings" aria-labelledby="set-perm-title">
+        <fieldset id="perm-options" aria-describedby="set-perm-hint">
+          <legend class="ds-label">How often should agents ask?</legend>
+          <label><input type="radio" name="permissions" value="ask" required><span><strong>Ask first</strong>Review commands and changes that need approval. Saved approvals still apply.</span></label>
+          <label><input type="radio" name="permissions" value="edits"><span><strong>Accept edits</strong>Let Claude edit project files automatically. Codex already edits its workspace. Both can ask about commands.</span></label>
+          <label><input type="radio" name="permissions" value="auto"><span><strong>Auto · default</strong>Let agents handle routine edits and commands. Ask when they need more permission.</span></label>
+          <label><input type="radio" name="permissions" value="off"><span><strong>Full access</strong>Allow work outside the project without asking. Saving this also approves all waiting requests.</span></label>
+          <button class="ds-btn ds-btn-primary" type="submit">Save permissions</button>
+        </fieldset>
+      </form>
+      <p class="hint" id="set-perm-hint">The Lead switches right away; workers from their next task.</p>
+      <p class="saved" id="set-perm-saved" role="status"></p>
+    </section>
     <section aria-labelledby="set-agents-title">
       <h2 class="ds-section-title" id="set-agents-title">Agents working at once</h2>
       <p class="hint">Per workplace. Extra tasks wait in line.</p>
@@ -890,7 +910,11 @@ function addApproval(a) {
       <button class="ds-btn ds-btn-outline" data-d="deny">Deny</button>
       <button class="ds-btn ds-btn-ghost" data-d="always-allow">Always allow this</button>
       <button class="ds-btn ds-btn-ghost" data-d="always-deny">Always deny this</button>
-    </div>`;
+    </div>
+    <p class="hint covers"></p>`;
+  // Say what an "always" answer covers: a kind of command, a folder, or a whole tool.
+  if (a.covers) card.querySelector(".covers").textContent = `"Always" covers ${a.covers}.`;
+  else card.querySelector(".covers").remove();
   card.querySelector(".ds-card-title").textContent = `${NAMES[a.agent] ?? "Lead"} wants to ${a.toolName === "Command" ? "run a command" : "use " + a.toolName}`;
   card.querySelector("code").textContent = a.summary;
   // For file writes and edits, show what will be written.
@@ -1237,6 +1261,7 @@ var currentSettings = { models: {} };
 function renderSettings(s) {
   currentSettings = s;
   $("set-agents").value = String(s.maxAgents);
+  $("set-perm").elements.permissions.value = s.permissions ?? "auto";
   renderModels();
 }
 
@@ -1356,9 +1381,32 @@ function renderKey(editing = false) {
   if (editing) form.querySelector("input").focus();
 }
 renderKey();
+const PERM_SAVED = { ask: "Saved: Ask first.", edits: "Saved: Accept edits.", auto: "Saved: Auto.", off: "Saved: Full access." };
+// If a change isn't saved, the choice goes back to what is really in effect.
+$("set-perm").addEventListener("change", () => { $("set-perm-saved").textContent = "Unsaved choice."; });
+$("set-perm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const options = $("perm-options"), status = $("set-perm-saved");
+  if (options.disabled) return;
+  const select = ev.currentTarget.elements.permissions;
+  const permissions = select.value;
+  options.disabled = true;
+  status.textContent = "Saving…";
+  try {
+    const res = await post("/settings", { permissions });
+    if (res.ok) currentSettings.permissions = permissions;
+    status.textContent = res.ok ? PERM_SAVED[permissions] : await res.text();
+  } catch {
+    status.textContent = "Couldn't confirm the change. Reload to check permissions.";
+  } finally {
+    select.value = currentSettings.permissions ?? "auto";
+    options.disabled = false;
+  }
+});
 $("set-agents").addEventListener("change", async (ev) => {
-  const res = await post("/settings", { maxAgents: Number(ev.target.value) });
-  $("set-agents-saved").textContent = res.ok ? `Saved. Up to ${ev.target.value} at once, starting with the next task.` : await res.text();
+  const res = await post("/settings", { maxAgents: Number(ev.target.value) }).catch(() => null);
+  $("set-agents-saved").textContent = res?.ok ? `Saved. Up to ${ev.target.value} at once, starting with the next task.` : res ? await res.text() : "Couldn't reach Trident. Nothing changed.";
+  if (!res?.ok && currentSettings.maxAgents != null) ev.target.value = String(currentSettings.maxAgents);
 });
 
 function renderOldVersions() {

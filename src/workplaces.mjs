@@ -14,6 +14,7 @@ import { startCompare } from "./compare.mjs";
 import { projectBrief, saveKnowledge, listKnowledge, scanFolder } from "./project-setup.mjs";
 import { NAMES } from "./team.mjs";
 import { EFFORTS } from "./party.mjs";
+import { DEFAULT_LEVEL } from "./permissions.mjs";
 
 const KNOWN_WORKERS = ["claude", "codex", "openrouter"];
 // How hard each agent thinks until the user changes it on its card. Claude's default is high; Codex ran at medium before.
@@ -21,6 +22,7 @@ const DEFAULT_EFFORT = { lead: "high", claude: "high", codex: "medium" };
 
 export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter = () => null, library, atlas, party, settings }) {
   const modelOf = (agent) => settings?.get().models?.[agent] || null;
+  const permissionLevel = () => settings?.get().permissions ?? DEFAULT_LEVEL;
   const listFile = join(dataDir, "workplaces.json");
   let list = [];
   try { list = JSON.parse(readFileSync(listFile, "utf8")); } catch {}
@@ -69,7 +71,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter = 
       getLead: () => lead,
       crosstalkOf: () => w.crosstalk ?? "normal",
     });
-    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, atlas, scope: w.id, party, effort: w.effort?.lead ?? DEFAULT_EFFORT.lead, model: modelOf("lead") || undefined, brief });
+    lead = startLead({ cwd: w.folder, emit: emitWp, gate: gateWp, board, team, askSeveral, library, atlas, scope: w.id, party, effort: w.effort?.lead ?? DEFAULT_EFFORT.lead, model: modelOf("lead") || undefined, permissions: permissionLevel(), brief });
 
     board.changed();
     for (const m of board.recentTalk(50)) emitWp({ type: "talk", ...m }); // put earlier team talk on screen
@@ -251,6 +253,11 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter = 
     for (const r of live.values()) r.lead.setModel(modelOf("lead"));
   }
 
+  // How much agents ask (Settings): every running Lead switches now; workers and checkers from their next task.
+  function permissionsChanged() {
+    for (const r of live.values()) r.lead.setPermissions(permissionLevel());
+  }
+
   function addKnowledge(id, items) {
     const w = entry(id);
     if (!w) return { error: "That workplace doesn't exist." };
@@ -329,6 +336,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter = 
     update,
     providersChanged,
     leadModelChanged,
+    permissionsChanged,
     addKnowledge,
     removeKnowledge,
     checkFolder,

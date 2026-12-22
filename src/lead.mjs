@@ -5,6 +5,7 @@ import { boardTools, BOARD_TOOL_NAMES } from "./board-tools.mjs";
 import { libraryTools, LIBRARY_TOOL_NAMES } from "./library-tools.mjs";
 import { atlasTools, ATLAS_TOOL_NAMES } from "./atlas-tools.mjs";
 import { subscriptionEnv, contextTokens } from "./claude.mjs";
+import { claudePermissions } from "./permissions.mjs";
 
 const LEAD_PROMPT = (cwd, team, guide) => `You are the Lead in Trident, the user's personal multi-agent workspace. You own the user's goal.
 The user is not a programmer: be concise and plain-spoken, no jargon.
@@ -35,7 +36,7 @@ ${guide}`;
 // Tools that only read are allowed without asking.
 const READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite"];
 
-export function startLead({ cwd, emit, gate, board, team, askSeveral, library, atlas, scope, party, effort, model, brief: getBrief = () => "" }) {
+export function startLead({ cwd, emit, gate, board, team, askSeveral, library, atlas, scope, party, effort, model, permissions = "ask", brief: getBrief = () => "" }) {
   const brief = () => (typeof getBrief === "function" ? getBrief() : String(getBrief ?? ""));
   let toldBrief = brief(); // what the Lead was last told about the project's rules and knowledge
   const inbox = [];
@@ -68,6 +69,7 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
       // Board tools only change Trident's own board, so they never need approval.
       allowedTools: [...READ_ONLY_TOOLS, ...BOARD_TOOL_NAMES, ...(library ? LIBRARY_TOOL_NAMES : []), ...(atlas ? ATLAS_TOOL_NAMES : [])],
       includePartialMessages: true,
+      ...claudePermissions(permissions), // how much the Lead asks (Settings); changed live with setPermissions
       ...(effort && { effort }),
       ...(model && { model }),
       systemPrompt: { type: "preset", preset: "claude_code", append: LEAD_PROMPT(cwd, team, library?.guide() ?? "") + toldBrief },
@@ -142,6 +144,10 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
     },
     // Change how hard the Lead thinks, from its next turn.
     setEffort: (level) => q.applyFlagSettings({ effortLevel: level }).catch(() => {}),
+    // How much the Lead asks before acting (ask, auto, off), from its next tool call.
+    // If the switch fails, the screen says so: the Lead keeps its old level.
+    setPermissions: (level) => q.setPermissionMode(claudePermissions(level).permissionMode).catch((err) =>
+      emit({ type: "error", agent: "lead", text: `The Lead couldn't switch to "${level}" and keeps asking as before (${String(err?.message ?? err).slice(0, 120)}). Try again, or restart Trident.` })),
     // Change the Lead's model (empty: the default), from its next turn.
     setModel: (m) => q.setModel(m || undefined).catch(() => {}),
     // Ending the input stream lets the Lead's Claude process exit (used when a workplace is removed).

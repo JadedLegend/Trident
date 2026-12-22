@@ -27,7 +27,12 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
   - Keep several canvases per workplace as tabs; each remembers its own layout.
 - **Ask several.** Put one question to several models and see their answers side by side.
 - **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
-- **Approvals.** Any risky command waits for you: allow once, deny, always allow, always deny.
+- **Permissions.** In **Settings**, pick how much agents ask before they act:
+  - **Ask first:** review commands and changes that need approval. Saved rules and workers' own copies still apply.
+  - **Accept edits:** Claude accepts routine project edits automatically. Codex can edit its workspace and still asks about untrusted commands, as in Ask first.
+  - **Auto** (the default): a safety check decides, and you're asked only when it's unsure.
+  - **Full access:** agents can work outside the project without asking. Saving this setting also approves waiting requests.
+  - When something does ask, you can allow once, deny, always allow or always deny. "Always" covers a kind of action, such as every `git status` or every change in one folder, and the card says what it covers. Checkers can't use the file-editing tools at any level.
 
 ## Requirements
 
@@ -46,6 +51,10 @@ npm start
 ```
 
 Then open `http://127.0.0.1:4317`.
+
+For local scripts, include `X-Trident-Local: 1` when reading data and `Content-Type: application/json` when sending changes. Use a current browser that sends `Sec-Fetch-Site` for the web interface.
+
+Older `Command:` approvals cover the text saved. With **Always allow**, Trident remembers a named npm script such as `npm run build` across projects and argument changes. Other scripts get their own approvals.
 
 ### Models and the OpenRouter key
 
@@ -99,4 +108,4 @@ Today Trident is a working base: a Lead and its workers, a Library, separate wor
 
 ## Privacy
 
-Everything runs locally. Prompts go only to the AI services you've signed in to (Anthropic, OpenAI and, if set up, OpenRouter). Trident always uses your own Claude sign-in and ignores any leftover settings that would send Claude traffic elsewhere.
+Everything runs locally. Only Trident's own page can give it orders: other websites open in your browser can't change its settings, talk to its agents or read what it shows (they can only link to it). Current browsers also stop them from making Trident fetch anything for them. Prompts go only to the AI services you've signed in to (Anthropic, OpenAI and, if set up, OpenRouter). Trident always uses your own Claude sign-in and ignores any leftover settings that would send Claude traffic elsewhere.

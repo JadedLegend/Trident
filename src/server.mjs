@@ -1,4 +1,4 @@
-// Trident engine: a local web server on 127.0.0.1 only.
+// Trident engine: a local web server on 127.0.0.1 only. Changes are taken only from Trident's own page (guard.mjs).
 //   GET  /            the interface
 //   GET  /events      live updates for every workplace (server-sent events); replays history on connect
 //   POST /workplaces  { name, folder?, members?, mode?, rules?, knowledge? }   make a new workplace
@@ -11,7 +11,7 @@
 //   POST /interrupt   { wp }                       stop that Lead's current turn
 //   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
-//   POST /settings    { maxAgents?, models? }      change Trident-wide settings (models: { lead, claude, codex, openrouter })
+//   POST /settings    { maxAgents?, permissions?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
 import { createServer } from "node:http";
@@ -28,6 +28,7 @@ import { openLibrary } from "./library.mjs";
 import { openAtlas } from "./atlas.mjs";
 import { openSettings } from "./settings.mjs";
 import { scanFolder, cloneRepo, pickFolder } from "./project-setup.mjs";
+import { guard } from "./guard.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = join(root, "data");
@@ -49,8 +50,8 @@ function emit(event) {
   for (const res of clients) res.write(line);
 }
 
-const gate = createGate({ rulesFile: join(dataDir, "rules.json"), emit });
 const settings = openSettings({ file: join(dataDir, "settings.json"), emit });
+const gate = createGate({ rulesFile: join(dataDir, "rules.json"), emit, level: () => settings.get().permissions });
 // OpenRouter can change while Trident runs (a key added or removed, another model), so everyone reads it through getOpenrouter.
 let openrouter = openRouterConfig({ model: settings.get().models.openrouter }); // null until there's a key
 const getOpenrouter = () => openrouter;
@@ -82,9 +83,10 @@ async function body(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   try {
     const send = (code, text) => res.writeHead(code, { "content-type": "text/plain; charset=utf-8" }).end(text ?? "");
+    if (guard(req, res, server.address().port)) return; // only Trident's own page may (see guard.mjs)
     if (req.method === "GET" && req.url === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html());
     } else if (req.method === "GET" && req.url === "/canvas.js") {
@@ -95,7 +97,7 @@ createServer(async (req, res) => {
       if (!path) return send(404);
       const type = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" }[extname(path).toLowerCase()];
       // SVGs can carry scripts; this header keeps them inert when shown on their own.
-      res.writeHead(200, { "content-type": type, "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "cache-control": "max-age=31536000, immutable" }).end(readFileSync(path));
+      res.writeHead(200, { "content-type": type, "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'", "cache-control": "max-age=31536000, immutable" }).end(readFileSync(path));
     } else if (req.method === "POST" && req.url.startsWith("/canvas/")) {
       // Canvas: a workplace's boards of cards (get / save) and images placed on them.
       const d = await body(req);
@@ -188,6 +190,7 @@ createServer(async (req, res) => {
     } else if (req.method === "POST" && req.url === "/settings") {
       const changes = await body(req);
       const before = { ...settings.get().models };
+      const beforePermissions = settings.get().permissions;
       // A new OpenRouter model is checked first (it must exist and use tools).
       const orModel = changes.models?.openrouter;
       let nextOr = null;
@@ -204,6 +207,10 @@ createServer(async (req, res) => {
         party.openrouterUsage();
       }
       if (r.settings.models.lead !== before.lead) workplaces.leadModelChanged();
+      if (r.settings.permissions !== beforePermissions) {
+        workplaces.permissionsChanged();
+        if (r.settings.permissions === "off") gate.releaseAll(); // nothing waits for you at "off"
+      }
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r.settings));
     } else if (req.method === "GET" && req.url === "/models") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(await catalog()));
@@ -261,4 +268,5 @@ createServer(async (req, res) => {
   } catch (err) {
     res.writeHead(500).end(String(err?.message ?? err));
   }
-}).listen(PORT, "127.0.0.1", () => console.log(`Trident running at http://127.0.0.1:${PORT}`));
+});
+server.listen(PORT, "127.0.0.1", () => console.log(`Trident running at http://127.0.0.1:${server.address().port}`));
