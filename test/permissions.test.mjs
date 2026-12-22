@@ -19,7 +19,13 @@ test("ordinary commands are named by the programs they run", () => {
   assert.deepEqual(commandKinds("(Get-ChildItem).Count"), ["get-childitem"]);
   assert.deepEqual(commandKinds("$files = Get-ChildItem; foreach ($f in $files) { Write-Output $f }"), ["foreach", "get-childitem", "write-output"]);
   assert.deepEqual(commandKinds(`pwsh.exe -NoProfile -Command 'git log --oneline'`), ["git log"]);
-  // text in single quotes is plain text in both shells
+  // options before the sub-command
+  assert.deepEqual(commandKinds("npx -y prettier --check ."), ["npx prettier"]);
+  assert.deepEqual(commandKinds("git --no-pager log -5"), ["git log"]);
+  assert.deepEqual(commandKinds("git --git-dir=x status"), ["git status"]);
+  assert.deepEqual(commandKinds("git -C dir status"), []); // -C takes a value: exact-only, never "git dir"
+  assert.deepEqual(commandKinds("git -c core.pager=cat log"), []);
+    // text in single quotes is plain text in both shells
   assert.deepEqual(commandKinds("Write-Output 'a; b | c'"), ["write-output"]);
 });
 

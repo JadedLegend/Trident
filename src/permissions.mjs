@@ -34,6 +34,9 @@ const SHELL_TOOLS = new Set(["Bash", "PowerShell", "Command"]);
 const FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 // Programs whose second word says what they do ("git status" vs "git push").
 const TWO_WORD = new Set(["git", "npm", "npx", "pnpm", "yarn", "bun", "cargo", "go", "dotnet", "docker", "gh", "pip", "uv", "winget", "choco"]);
+// Options that never take a value, so the word after them is still the sub-command ("git --no-pager log").
+// Any other option before the sub-command may take a value ("git -C dir status"), so the command is exact-only.
+const FLAG_ONLY = new Set(["-y", "--yes", "-q", "--quiet", "--silent", "--no-pager", "--no-color", "--no-install"]);
 // A command with more programs than this is a script: "always" then covers only that exact script.
 const MAX_KINDS = 6;
 
@@ -104,8 +107,12 @@ export function commandKinds(command) {
     const name = words[0].replace(/^["']+|["']+$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, "");
     const first = ALIASES[name] ?? name;
     if (!/^[a-z][\w.-]*$/.test(first)) return [];
-    const second = (words.slice(1).find((w) => !w.startsWith("-")) ?? "").toLowerCase(); // npx -y pkg -> "npx pkg"
-    kinds.add(TWO_WORD.has(first) && /^[a-z@][\w@./-]*$/.test(second) ? `${first} ${second}` : first);
+    if (!TWO_WORD.has(first)) { kinds.add(first); continue; }
+    const at = words.findIndex((w, i) => i > 0 && !w.startsWith("-"));
+    const before = words.slice(1, at === -1 ? undefined : at);
+    if (before.some((w) => !FLAG_ONLY.has(w.toLowerCase()) && !w.includes("="))) return []; // "git -C dir status"
+    const second = (at === -1 ? "" : words[at]).toLowerCase(); // npx -y pkg -> "npx pkg"
+    kinds.add(/^[a-z@][\w@./-]*$/.test(second) ? `${first} ${second}` : first);
   }
   return [...kinds].sort();
 }
