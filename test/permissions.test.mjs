@@ -19,6 +19,12 @@ test("ordinary commands are named by the programs they run", () => {
   assert.deepEqual(commandKinds("(Get-ChildItem).Count"), ["get-childitem"]);
   assert.deepEqual(commandKinds("$files = Get-ChildItem; foreach ($f in $files) { Write-Output $f }"), ["foreach", "get-childitem", "write-output"]);
   assert.deepEqual(commandKinds(`pwsh.exe -NoProfile -Command 'git log --oneline'`), ["git log"]);
+  // redirects are not new commands, and quoted text stays together
+  assert.deepEqual(commandKinds("git status 2>&1"), ["git status"]);
+  assert.deepEqual(commandKinds("npm test 2>&1 | Select-Object -Last 20"), ["npm test", "select-object"]);
+  assert.deepEqual(commandKinds("npm run build &> log.txt"), ["npm run"]);
+  assert.deepEqual(commandKinds('git commit -m "tidy (x); rm old"'), ["git commit"]);
+  assert.deepEqual(commandKinds('node -e "console.log(1)"'), ["node"]);
   // options before the sub-command
   assert.deepEqual(commandKinds("npx -y prettier --check ."), ["npx prettier"]);
   assert.deepEqual(commandKinds("git --no-pager log -5"), ["git log"]);
@@ -39,7 +45,8 @@ test("a command can't hide behind an approved one", () => {
   assert.equal(allowed(rules, "git status; . $script"), false);
   // a single & runs the next command in bash and cmd
   assert.equal(allowed(rules, "echo ok & rm important-file", "Bash"), false);
-  // commands inside double quotes still run ("$(...)", and backticks in bash)
+  // commands inside double quotes still run ("$(...)", and backticks in bash), and an open quote can't hide one
+  assert.equal(allowed(rules, 'echo "; Remove-Item x'), false);
   assert.equal(allowed(rules, 'echo "$(Remove-Item x)"'), false);
   assert.equal(allowed(rules, 'echo "`rm x`"', "Bash"), false);
   // a single quote inside double quotes is plain text, so it can't start a hiding place
@@ -71,6 +78,10 @@ test("old one-command approvals stay one command", () => {
   assert.deepEqual(upgradeRule("Bash: python report.py"), ["Exact: python report.py"]);
   assert.equal(allowed(upgradeRule("Bash: python report.py"), "python -c 'import os'"), false);
   assert.deepEqual(upgradeRule("Command: git status"), ["Command: git status"]);
+  // every kind commandKinds can make survives a restart unchanged
+  for (const c of ["npx @scope/pkg --help", "npm run build", "git log", "Get-ChildItem | % { $_ }", "node x.js"]) {
+    for (const rule of rulesFor("Bash", { command: c }).rules) assert.deepEqual(upgradeRule(rule), [rule], rule);
+  }
 });
 
 test("a denied program blocks even a command Trident can't read", () => {

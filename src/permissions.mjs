@@ -55,23 +55,23 @@ function unwrap(command) {
   return { text: c, cmd };
 }
 
-// Split a command into pieces at ; & && || | newlines { } ( ). Only text in single quotes stays together:
-// in PowerShell and bash it is plain text. Text in double quotes is split too, because both shells can run
-// commands inside it ("$(...)"). Splitting too much only means asking more; splitting too little would let
-// a command hide behind an approved one.
+// Split a command into pieces at ; & && || | newlines { } ( ). Quoted text stays together. Returns null when
+// the command can't be read safely: a quote left open, or "$(...)" inside double quotes (both shells run a
+// command there). Under cmd.exe single quotes are ordinary characters. "&" next to ">" is a redirect
+// ("2>&1", "&> log"), not a new command.
 function splitCommand(text, { singleQuotes = true } = {}) {
   const parts = [];
-  let cur = "", single = false, double = false;
+  let cur = "", quote = null;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (single) {
-      if (ch === "'") single = false;
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (quote === '"' && ch === "$" && text[i + 1] === "(") return null;
       cur += ch;
-    } else if (ch === "'" && !double && singleQuotes) {
-      single = true;
+    } else if (ch === '"' || (ch === "'" && singleQuotes)) {
+      quote = ch;
       cur += ch;
-    } else if (ch === '"') {
-      double = !double;
+    } else if (ch === "&" && (text[i - 1] === ">" || text[i + 1] === ">")) {
       cur += ch;
     } else if (";|&{}()\n".includes(ch)) {
       parts.push(cur);
@@ -79,6 +79,7 @@ function splitCommand(text, { singleQuotes = true } = {}) {
       if ((ch === "&" || ch === "|") && text[i + 1] === ch) i++;
     } else cur += ch;
   }
+  if (quote) return null;
   parts.push(cur);
   return parts;
 }
@@ -89,7 +90,8 @@ const ALIASES = { "%": "foreach-object", "?": "where-object" };
 // The programs a command runs, lower-cased: "git status; Get-ChildItem -Name" -> ["get-childitem", "git status"].
 // Commands inside loops, blocks, (sub-expressions) and "$(...)" count too. When Trident can't be sure what a
 // command runs, it gets no kinds and "always" covers only that exact command. That is the case for:
-//   - escaped quotes and backticks, which PowerShell and bash read differently
+//   - escaped quotes and backticks, which PowerShell and bash read differently, or a quote left open
+//   - "$(...)" inside double quotes
 //   - a program run from a variable (& $cmd, & "$cmd", . $script)
 //   - .NET calls that can do anything ([IO.File]::Delete(...), $file.Delete(), (Get-Item x).Delete())
 //   - any piece that doesn't start with a plain program name
@@ -98,8 +100,10 @@ export function commandKinds(command) {
   if (/`|\\["']/.test(text)) return [];
   if (/(^|[\s;|&({])[&.]\s*["'(]?\s*\$/.test(text)) return [];
   if (/\[[\w.]+\]::/.test(text) || /(\$[\w:]+|\))(\.\w+)*\.\w+\s*\(/.test(text)) return [];
+  const segments = splitCommand(text, { singleQuotes: !cmd });
+  if (!segments) return [];
   const kinds = new Set();
-  for (let seg of splitCommand(text, { singleQuotes: !cmd })) {
+  for (let seg of segments) {
     seg = seg.trim().replace(/^\$\w+\s+in\s+/i, "").replace(/^\$[\w:{}()]+\s*=\s*/, "").replace(/^(?:@\s*|\.\s+)+/, ""); // "$f in $list", "$x = prog", "@(", ". script"
     if (!seg || /^["']+$/.test(seg)) continue;
     if (/^\$[\w:]+(\.\w+)*(\s|$)/.test(seg) || /^\.\w+(\s|$)/.test(seg)) continue; // a value ($_.Name -like ..., .Count), not a program
@@ -168,7 +172,8 @@ export function blocked(list, toolName, input = {}) {
 }
 
 // Rules saved by older versions held the whole command ("Command: <full text>"). Turn them into kinds.
-const NEW_RULE = /^(?:Command: [a-z][\w.-]*(?: [a-z][\w-]*)?|Exact: [\s\S]*|Edit in: .*|Tool: .*)$/;
+// A kind rule looks exactly like what commandKinds makes ("npx @scope/pkg" included), so it is never re-read as old.
+const NEW_RULE = /^(?:Command: [a-z][\w.-]*(?: [a-z@][\w@./-]*)?|Exact: [\s\S]*|Edit in: .*|Tool: .*)$/;
 export function upgradeRule(rule) {
   if (NEW_RULE.test(rule)) return [rule];
   const m = rule.match(/^([^:]+): ([\s\S]*)$/);
