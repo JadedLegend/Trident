@@ -40,7 +40,7 @@ export function openSettings({ file, emit }) {
         }
       }
       writeFileSync(file, JSON.stringify(next, null, 2));
-      s = next;
+      Object.assign(s, next); // in place, so anything holding an earlier get() sees the change too
       announce();
       return { settings: s };
     },
