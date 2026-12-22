@@ -136,6 +136,9 @@ test("a rejected settings change changes nothing", () => {
   assert.ok(!settings.set({ maxAgents: 4, permissions: "ask" }).error);
   assert.equal(settings.get().maxAgents, 4);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).permissions, "ask");
+  const held = settings.get(); // something that keeps the object it got earlier
+  assert.ok(!settings.set({ maxAgents: 6 }).error);
+  assert.equal(held.maxAgents, 6);
 });
 
 test("a damaged rules file doesn't stop Trident from starting", () => {
