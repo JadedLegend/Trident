@@ -66,6 +66,7 @@ test("odd headers a browser or Node may produce are refused", () => {
 
 test("another website may link to Trident's page, but not fetch, embed or stream from it", () => {
   ok("GET", { host: "127.0.0.1:4317", "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }, "/");
+  ok("GET", { host: "127.0.0.1:4317", "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }, "/?tab=canvas");
   no("GET", { host: "127.0.0.1:4317", "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" }, "/");
   no("GET", { host: "127.0.0.1:4317", "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" }, "/models");
   no("GET", { host: "127.0.0.1:4317", "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }, "/events");

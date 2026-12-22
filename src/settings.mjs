@@ -19,25 +19,28 @@ export function openSettings({ file, emit }) {
   return {
     get: () => s,
     announce,
+    // All or nothing: every change is checked first, and if one is wrong nothing changes.
     set(changes) {
+      const next = structuredClone(s);
       if ("maxAgents" in changes) {
         const n = Math.round(Number(changes.maxAgents));
         if (!(n >= 1 && n <= 10)) return { error: "Pick a number from 1 to 10." };
-        s.maxAgents = n;
+        next.maxAgents = n;
       }
       if ("permissions" in changes) {
         if (!LEVELS.includes(changes.permissions)) return { error: "Pick Ask, Auto or Off." };
-        s.permissions = changes.permissions;
+        next.permissions = changes.permissions;
       }
       if (changes.models && typeof changes.models === "object") {
         for (const [agent, id] of Object.entries(changes.models)) {
           const v = String(id ?? "").trim();
           if (!MODEL_AGENTS.includes(agent)) return { error: `There's no agent called ${agent}.` };
           if (v.length > 120 || !/^[\w.:/@-]*$/.test(v)) return { error: "That doesn't look like a model name." };
-          s.models[agent] = v;
+          next.models[agent] = v;
         }
       }
-      writeFileSync(file, JSON.stringify(s, null, 2));
+      writeFileSync(file, JSON.stringify(next, null, 2));
+      s = next;
       announce();
       return { settings: s };
     },

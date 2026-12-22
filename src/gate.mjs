@@ -11,14 +11,16 @@ import { rulesFor, covered, blocked, upgradeRule } from "./permissions.mjs";
 export function createGate({ rulesFile, emit, level = () => "ask" }) {
   let rules = { allow: [], deny: [] };
   try {
-    rules = JSON.parse(readFileSync(rulesFile, "utf8"));
+    const saved = JSON.parse(readFileSync(rulesFile, "utf8"));
+    if (saved && typeof saved === "object") rules = saved;
   } catch {}
   const save = () => {
     mkdirSync(dirname(rulesFile), { recursive: true });
     writeFileSync(rulesFile, JSON.stringify(rules, null, 2));
   };
   // Older rules held one exact command each, so they never matched again: turn them into kinds.
-  const upgrade = (list = []) => [...new Set(list.flatMap(upgradeRule))];
+  // A damaged list (not a list of words) counts as empty.
+  const upgrade = (list) => [...new Set((Array.isArray(list) ? list : []).filter((r) => typeof r === "string").flatMap(upgradeRule))];
   const upgraded = { allow: upgrade(rules.allow), deny: upgrade(rules.deny) };
   if (JSON.stringify(upgraded) !== JSON.stringify({ allow: rules.allow, deny: rules.deny })) {
     rules = upgraded;

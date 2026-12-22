@@ -1,0 +1,99 @@
+// Run with: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { commandKinds, rulesFor, covered, blocked, upgradeRule } from "../src/permissions.mjs";
+import { openSettings } from "../src/settings.mjs";
+import { createGate } from "../src/gate.mjs";
+
+const allowed = (rules, command, tool = "PowerShell") => covered(rules, tool, { command });
+
+test("ordinary commands are named by the programs they run", () => {
+  assert.deepEqual(commandKinds("git status"), ["git status"]);
+  assert.deepEqual(commandKinds("git status; Get-ChildItem -Name"), ["get-childitem", "git status"]);
+  assert.deepEqual(commandKinds("npm test && git diff"), ["git diff", "npm test"]);
+  assert.deepEqual(commandKinds("Get-ChildItem | Where-Object { $_.Name -like '*.md' }"), ["get-childitem", "where-object"]);
+  assert.deepEqual(commandKinds("Get-ChildItem | % { $_.Name }"), ["foreach-object", "get-childitem"]);
+  assert.deepEqual(commandKinds("(Get-ChildItem).Count"), ["get-childitem"]);
+  assert.deepEqual(commandKinds("$files = Get-ChildItem; foreach ($f in $files) { Write-Output $f }"), ["foreach", "get-childitem", "write-output"]);
+  assert.deepEqual(commandKinds(`pwsh.exe -NoProfile -Command 'git log --oneline'`), ["git log"]);
+  // text in single quotes is plain text in both shells
+  assert.deepEqual(commandKinds("Write-Output 'a; b | c'"), ["write-output"]);
+});
+
+test("a command can't hide behind an approved one", () => {
+  const rules = ["Command: echo", "Command: git status"];
+  // a PowerShell backtick-escaped quote (the shell runs Remove-Item; the old splitter thought it was quoted)
+  assert.equal(allowed(rules, 'echo `"; Remove-Item -Recurse C:\\data; echo "'), false);
+  // a program run from a variable, with or without quotes
+  assert.equal(allowed(rules, 'git status; & "$p"'), false);
+  assert.equal(allowed(rules, "git status; & $p"), false);
+  assert.equal(allowed(rules, "git status; . $script"), false);
+  // a single & runs the next command in bash and cmd
+  assert.equal(allowed(rules, "echo ok & rm important-file", "Bash"), false);
+  // commands inside double quotes still run ("$(...)", and backticks in bash)
+  assert.equal(allowed(rules, 'echo "$(Remove-Item x)"'), false);
+  assert.equal(allowed(rules, 'echo "`rm x`"', "Bash"), false);
+  // a single quote inside double quotes is plain text, so it can't start a hiding place
+  assert.equal(allowed(rules, `echo "it's"; Remove-Item x; echo "'"`), false);
+  // a bash backslash-escaped quote
+  assert.equal(allowed(rules, "echo \\'; rm x; echo \\'", "Bash"), false);
+  // .NET calls that can do anything
+  assert.equal(allowed(rules, "git status; [IO.File]::Delete('x')"), false);
+  assert.equal(allowed(rules, "git status; $f.Delete()"), false);
+  assert.equal(allowed(rules, "git status; (Get-Item x).Delete()"), false);
+  // in cmd.exe single quotes are ordinary characters
+  assert.equal(allowed(rules, "cmd /c echo 'a & del x '"), false);
+  // and the plain approved commands still are
+  assert.equal(allowed(rules, "echo hi"), true);
+  assert.equal(allowed(rules, "git status; echo done"), true);
+});
+
+test("folder approvals don't reach outside the folder", () => {
+  const rules = rulesFor("Write", { file_path: "C:\\work\\project\\sub\\a.txt" }).rules;
+  assert.deepEqual(rules, ["Edit in: c:\\work\\project\\sub"]);
+  assert.equal(covered(rules, "Write", { file_path: "C:\\work\\project\\sub\\b.txt" }), true);
+  assert.equal(covered(rules, "Write", { file_path: "C:/work/project/sub/deep/c.txt" }), true);
+  assert.equal(covered(rules, "Write", { file_path: "C:\\work\\project\\sub\\..\\secret.txt" }), false);
+  assert.equal(covered(rules, "Write", { file_path: "C:\\work\\project\\sub2\\x.txt" }), false);
+  assert.equal(covered(rules, "Write", { file_path: "sub\\a.txt" }), false); // not a full path
+});
+
+test("old one-command approvals stay one command", () => {
+  assert.deepEqual(upgradeRule("Bash: python report.py"), ["Exact: python report.py"]);
+  assert.equal(allowed(upgradeRule("Bash: python report.py"), "python -c 'import os'"), false);
+  assert.deepEqual(upgradeRule("Command: git status"), ["Command: git status"]);
+});
+
+test("a denied program blocks even a command Trident can't read", () => {
+  const deny = ["Command: rm"];
+  assert.equal(blocked(deny, "Bash", { command: "rm -rf x" }), true);
+  assert.equal(blocked(deny, "Bash", { command: 'echo "`rm x`"' }), true);
+  assert.equal(blocked(deny, "Bash", { command: 'echo "`ls`"' }), false);
+  assert.equal(blocked(deny, "Bash", { command: 'echo "`form x`"' }), false); // "form" isn't "rm"
+});
+
+test("a rejected settings change changes nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "trident-settings-"));
+  const file = join(dir, "settings.json");
+  const settings = openSettings({ file, emit: () => {} });
+  const before = structuredClone(settings.get());
+  assert.ok(settings.set({ maxAgents: 5, permissions: "bogus" }).error);
+  assert.ok(settings.set({ permissions: "off", models: { unknown: "x" } }).error);
+  assert.deepEqual(settings.get(), before);
+  assert.ok(!settings.set({ maxAgents: 4, permissions: "ask" }).error);
+  assert.equal(settings.get().maxAgents, 4);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).permissions, "ask");
+});
+
+test("a damaged rules file doesn't stop Trident from starting", () => {
+  const dir = mkdtempSync(join(tmpdir(), "trident-rules-"));
+  for (const text of ['{"allow": null, "deny": [1, "Command: rm"]}', "null", "[]"]) {
+    const file = join(dir, "rules.json");
+    writeFileSync(file, text);
+    const gate = createGate({ rulesFile: file, emit: () => {}, level: () => "ask" });
+    assert.equal(typeof gate.request, "function");
+  }
+});

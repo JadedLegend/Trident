@@ -29,7 +29,7 @@ export function refuse({ method, url, headers }, port) {
   const fromOwnPage = site === undefined || site === "same-origin" || site === "none";
   if (method === "GET" || method === "HEAD") {
     // Another site may link to Trident's page, but not fetch, embed or stream anything from it.
-    const openingThePage = url === "/" && headers["sec-fetch-mode"] === "navigate" && headers["sec-fetch-dest"] === "document";
+    const openingThePage = String(url ?? "").split("?")[0] === "/" && headers["sec-fetch-mode"] === "navigate" && headers["sec-fetch-dest"] === "document";
     return fromOwnPage || openingThePage ? null : OWN_PAGE;
   }
   // Browsers always name the page a change comes from, and Trident's page sends changes to its own

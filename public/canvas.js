@@ -401,7 +401,7 @@ function cardAddress(text) {
   let u;
   try { u = new URL(text); } catch { return { problem: "That isn't a web address." }; }
   if (u.protocol !== "http:" && u.protocol !== "https:") return { problem: "Only web addresses (http or https) can be shown here." };
-  const own = ["127.0.0.1", "localhost"].map((name) => { const o = new URL(location.href); o.hostname = name; return o.origin; });
+  const own = [location.origin, ...["127.0.0.1", "localhost"].map((name) => { const o = new URL(location.href); o.hostname = name; return o.origin; })];
   if (own.includes(u.origin)) return { problem: "That's Trident itself. Use another address." };
   return { url: u.href };
 }

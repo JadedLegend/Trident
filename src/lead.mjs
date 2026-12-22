@@ -145,7 +145,9 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
     // Change how hard the Lead thinks, from its next turn.
     setEffort: (level) => q.applyFlagSettings({ effortLevel: level }).catch(() => {}),
     // How much the Lead asks before acting (ask, auto, off), from its next tool call.
-    setPermissions: (level) => q.setPermissionMode(claudePermissions(level).permissionMode).catch(() => {}),
+    // If the switch fails, the screen says so: the Lead keeps its old level.
+    setPermissions: (level) => q.setPermissionMode(claudePermissions(level).permissionMode).catch((err) =>
+      emit({ type: "error", agent: "lead", text: `The Lead couldn't switch to "${level}" and keeps asking as before (${String(err?.message ?? err).slice(0, 120)}). Try again, or restart Trident.` })),
     // Change the Lead's model (empty: the default), from its next turn.
     setModel: (m) => q.setModel(m || undefined).catch(() => {}),
     // Ending the input stream lets the Lead's Claude process exit (used when a workplace is removed).
