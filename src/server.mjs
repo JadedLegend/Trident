@@ -14,6 +14,7 @@
 //   POST /settings    { maxAgents?, permissions?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
+//   GET  /about                                    { app: "trident", root }: which Trident this is (for the shortcut)
 import { createServer } from "node:http";
 import { readFileSync, appendFileSync, mkdirSync } from "node:fs";
 import { join, dirname, resolve, extname } from "node:path";
@@ -214,6 +215,10 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r.settings));
     } else if (req.method === "GET" && req.url === "/models") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(await catalog()));
+    } else if (req.method === "GET" && req.url === "/about") {
+      // Which Trident this is, so the Trident shortcut (scripts/Start-Trident.ps1) can tell it apart
+      // from another copy, or another program, on the same port.
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ app: "trident", root }));
     } else if (req.method === "POST" && req.url === "/keys/openrouter") {
       // The key is checked with OpenRouter before it is kept; a key that doesn't work is never saved.
       const key = String((await body(req)).key ?? "").trim();

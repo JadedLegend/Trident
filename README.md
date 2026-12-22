@@ -56,6 +56,22 @@ For local scripts, include `X-Trident-Local: 1` when reading data and `Content-T
 
 Older `Command:` approvals cover the text saved. With **Always allow**, Trident remembers a named npm script such as `npm run build` across projects and argument changes. Other scripts get their own approvals.
 
+### Open it like a program
+
+To have Trident in the Start menu and on the desktop, run this once in Trident's folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\Install-Shortcut.ps1
+```
+
+- **Trident** starts Trident in the background (no black window) if it isn't running yet, and opens it in its own window: Microsoft Edge without tabs or an address bar.
+- **Stop Trident** (in the Start menu) stops it and the agents it is running. Anything an agent was in the middle of stops too, as when you close Trident's terminal.
+- If Trident can't start, a message says why. Its output is kept in `data\server.log` and `data\server-errors.log` (the run before is in the `.previous.log` files).
+- If Trident stops while its window is open, a red line at the top says so, and the page reconnects when Trident is back.
+- To take the shortcuts away again, run the same command with `-Remove` at the end. Trident itself stays as it is.
+
+The shortcuts open Trident from the folder you ran the command in, so run it in your main Trident folder.
+
 ### Models and the OpenRouter key
 
 In **Settings**, pick the model for the Lead, Claude, Codex and OpenRouter. Each list comes from the service itself. Workers switch from their next task, and the Lead from its next message.

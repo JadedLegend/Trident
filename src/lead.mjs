@@ -147,7 +147,7 @@ export function startLead({ cwd, emit, gate, board, team, askSeveral, library, a
     // How much the Lead asks before acting (ask, auto, off), from its next tool call.
     // If the switch fails, the screen says so: the Lead keeps its old level.
     setPermissions: (level) => q.setPermissionMode(claudePermissions(level).permissionMode).catch((err) =>
-      emit({ type: "error", agent: "lead", text: `The Lead couldn't switch to "${level}" and keeps asking as before (${String(err?.message ?? err).slice(0, 120)}). Try again, or restart Trident.` })),
+      emit({ type: "error", agent: "lead", text: `The Lead couldn't switch to "${level}" and keeps its old level (${String(err?.message ?? err).slice(0, 120)}). Try again, or restart Trident.` })),
     // Change the Lead's model (empty: the default), from its next turn.
     setModel: (m) => q.setModel(m || undefined).catch(() => {}),
     // Ending the input stream lets the Lead's Claude process exit (used when a workplace is removed).
