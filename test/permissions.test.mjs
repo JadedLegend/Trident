@@ -1,7 +1,7 @@
 // Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { commandKinds, rulesFor, covered, blocked, upgradeRule } from "../src/permissions.mjs";
@@ -113,4 +113,29 @@ test("a damaged rules file doesn't stop Trident from starting", () => {
     const gate = createGate({ rulesFile: file, emit: () => {}, level: () => "ask" });
     assert.equal(typeof gate.request, "function");
   }
+});
+
+test("a folder with a dot in its name is a folder, not a file", () => {
+  const base = mkdtempSync(join(tmpdir(), "trident-dot-"));
+  const folder = join(base, "app.v2");
+  mkdirSync(folder);
+  const rules = rulesFor("Edit", { file_path: folder }).rules; // Codex asking for a whole folder
+  assert.deepEqual(rules, [`Edit in: ${folder.toLowerCase()}`]);
+  assert.equal(covered(rules, "Write", { file_path: join(folder, "x.js") }), true);
+  assert.equal(covered(rules, "Write", { file_path: join(base, "other.js") }), false); // not the parent
+  assert.deepEqual(rulesFor("Write", { file_path: join(folder, "new.txt") }).rules, [`Edit in: ${folder.toLowerCase()}`]); // a file: its folder
+});
+
+test("an always answer still settles when the rules file can't be written", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "trident-ro-"));
+  mkdirSync(join(dir, "rules.json")); // a folder where the file should be: every write fails
+  const events = [];
+  const gate = createGate({ rulesFile: join(dir, "rules.json"), emit: (e) => events.push(e), level: () => "ask" });
+  const answer = gate.request({ agent: "lead", toolName: "Bash", input: { command: "git status" } });
+  const asked = events.find((e) => e.type === "approval");
+  assert.ok(gate.decide(asked.id, "always-allow"));
+  assert.equal((await answer).behavior, "allow");
+  assert.ok(events.some((e) => e.type === "error"));
+  // and it still applies now
+  assert.equal((await gate.request({ agent: "lead", toolName: "Bash", input: { command: "git status" } })).behavior, "allow");
 });

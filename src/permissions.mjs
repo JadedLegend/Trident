@@ -6,6 +6,7 @@
 //
 // Checkers can't use the file-editing tools at any level (team.mjs refuses them).
 import { win32 } from "node:path";
+import { statSync } from "node:fs";
 
 export const LEVELS = ["ask", "auto", "off"];
 export const DEFAULT_LEVEL = "auto";
@@ -122,6 +123,8 @@ export function commandKinds(command) {
 }
 
 const filePaths = (input) => String(input.file_path ?? input.notebook_path ?? "").split(", ").filter(Boolean);
+const isFolder = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+
 // A folder or file path in one form: backslashes, ".." worked out, no trailing slash, lower case.
 const norm = (p) => win32.normalize(p.replace(/\//g, "\\")).replace(/\\+$/, "").toLowerCase();
 
@@ -134,8 +137,9 @@ export function rulesFor(toolName, input = {}) {
   }
   if (FILE_TOOLS.has(toolName)) {
     const paths = filePaths(input);
-    // Codex reports its own folder when it asks for edits, so a path may already be a folder.
-    const dirs = [...new Set(paths.map((p) => norm(/\.[\w]+$/.test(p) ? win32.dirname(p) : p)))];
+    // Codex sometimes asks for a whole folder (one that exists), otherwise a path is a file: its folder counts.
+    // The disk says which, so a folder named like "app.v2" isn't taken for a file (which would cover its parent).
+    const dirs = [...new Set(paths.map((p) => norm(isFolder(p) ? p : win32.dirname(p))))];
     if (dirs.length) return { rules: dirs.map((d) => `Edit in: ${d}`), covers: `file changes in ${dirs.join(", ")}` };
   }
   return { rules: [`Tool: ${toolName}`], covers: `every ${toolName}` };

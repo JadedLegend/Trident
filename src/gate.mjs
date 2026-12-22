@@ -14,9 +14,16 @@ export function createGate({ rulesFile, emit, level = () => "ask" }) {
     const saved = JSON.parse(readFileSync(rulesFile, "utf8"));
     if (saved && typeof saved === "object") rules = saved;
   } catch {}
+  // Returns false when the file can't be written (full disk, read-only folder): the rules still apply until
+  // Trident restarts, and nothing that waits on an answer is left hanging.
   const save = () => {
-    mkdirSync(dirname(rulesFile), { recursive: true });
-    writeFileSync(rulesFile, JSON.stringify(rules, null, 2));
+    try {
+      mkdirSync(dirname(rulesFile), { recursive: true });
+      writeFileSync(rulesFile, JSON.stringify(rules, null, 2));
+      return true;
+    } catch {
+      return false;
+    }
   };
   // Older rules held one exact command each, so they never matched again: turn them into kinds.
   // A damaged list (not a list of words) counts as empty.
@@ -53,7 +60,10 @@ export function createGate({ rulesFile, emit, level = () => "ask" }) {
     const p = pending.get(id);
     if (!p) return false;
     pending.delete(id);
-    const add = (list) => { for (const r of p.always.rules) if (!list.includes(r)) list.push(r); save(); };
+    const add = (list) => {
+      for (const r of p.always.rules) if (!list.includes(r)) list.push(r);
+      if (!save()) emit({ type: "error", agent: "trident", text: "Your \"always\" answer couldn't be saved to data\\rules.json. It applies until Trident restarts." });
+    };
     if (decision === "always-allow") add(rules.allow);
     if (decision === "always-deny") add(rules.deny);
     const allowed = decision === "allow" || decision === "always-allow";
