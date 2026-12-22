@@ -72,6 +72,10 @@ test("folder approvals don't reach outside the folder", () => {
   assert.equal(covered(rules, "Write", { file_path: "C:\\work\\project\\sub\\..\\secret.txt" }), false);
   assert.equal(covered(rules, "Write", { file_path: "C:\\work\\project\\sub2\\x.txt" }), false);
   assert.equal(covered(rules, "Write", { file_path: "sub\\a.txt" }), false); // not a full path
+  // a change without a full path makes no rule that would never match again (or match too much)
+  assert.deepEqual(rulesFor("Write", { file_path: "sub\\a.txt" }).rules, []);
+  assert.deepEqual(rulesFor("Write", {}).rules, []);
+  assert.deepEqual(rulesFor("Edit", { file_path: "C:\\work\\a.txt, rel\\b.txt" }).rules, []);
 });
 
 test("old one-command approvals stay one command", () => {

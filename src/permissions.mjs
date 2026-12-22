@@ -139,8 +139,11 @@ export function rulesFor(toolName, input = {}) {
     const paths = filePaths(input);
     // Codex sometimes asks for a whole folder (one that exists), otherwise a path is a file: its folder counts.
     // The disk says which, so a folder named like "app.v2" isn't taken for a file (which would cover its parent).
+    // Only full paths make a rule, because only full paths are matched later (see covered). Without one,
+    // "always" can't cover anything safely, so it counts for this change only.
+    if (!paths.length || !paths.every((p) => win32.isAbsolute(p))) return { rules: [], covers: "only this change (it doesn't name a full path)" };
     const dirs = [...new Set(paths.map((p) => norm(isFolder(p) ? p : win32.dirname(p))))];
-    if (dirs.length) return { rules: dirs.map((d) => `Edit in: ${d}`), covers: `file changes in ${dirs.join(", ")}` };
+    return { rules: dirs.map((d) => `Edit in: ${d}`), covers: `file changes in ${dirs.join(", ")}` };
   }
   return { rules: [`Tool: ${toolName}`], covers: `every ${toolName}` };
 }
