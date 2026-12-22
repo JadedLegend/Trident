@@ -74,7 +74,7 @@ function splitCommand(text, { singleQuotes = true } = {}) {
       cur += ch;
     } else if (ch === "&" && (text[i - 1] === ">" || text[i + 1] === ">")) {
       cur += ch;
-    } else if (";|&{}()\n".includes(ch)) {
+    } else if (";|&{}()\r\n".includes(ch)) {
       parts.push(cur);
       cur = "";
       if ((ch === "&" || ch === "|") && text[i + 1] === ch) i++;
@@ -109,6 +109,7 @@ export function commandKinds(command) {
     if (!seg || /^["']+$/.test(seg)) continue;
     if (/^\$[\w:]+(\.\w+)*(\s|$)/.test(seg) || /^\.\w+(\s|$)/.test(seg)) continue; // a value ($_.Name -like ..., .Count), not a program
     const words = seg.split(/\s+/);
+    if (/["']/.test(words[0])) return []; // A quoted executable may span several words.
     const name = words[0].replace(/^["']+|["']+$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, "");
     const first = ALIASES[name] ?? name;
     if (!/^[a-z][\w.-]*$/.test(first)) return [];
@@ -117,6 +118,7 @@ export function commandKinds(command) {
     const before = words.slice(1, at === -1 ? undefined : at);
     if (before.some((w) => !FLAG_ONLY.has(w.toLowerCase()) && !w.includes("="))) return []; // "git -C dir status"
     const second = (at === -1 ? "" : words[at]).toLowerCase(); // npx -y pkg -> "npx pkg"
+    if (first === "npm" && (second === "run" || second === "run-script")) return [];
     kinds.add(/^[a-z@][\w@./-]*$/.test(second) ? `${first} ${second}` : first);
   }
   return [...kinds].sort();
@@ -133,7 +135,7 @@ export function rulesFor(toolName, input = {}) {
   if (SHELL_TOOLS.has(toolName) && input.command) {
     const kinds = commandKinds(input.command);
     if (!kinds.length || kinds.length > MAX_KINDS) return { rules: [`Exact: ${String(input.command)}`], covers: "only this exact command" };
-    return { rules: kinds.map((k) => `Command: ${k}`), covers: `${kinds.join(", ")} commands` };
+    return { rules: kinds.map((k) => `Kind: ${k}`), covers: `${kinds.join(", ")} commands` };
   }
   if (FILE_TOOLS.has(toolName)) {
     const paths = filePaths(input);
@@ -153,7 +155,7 @@ export function covered(list, toolName, input = {}) {
   if (SHELL_TOOLS.has(toolName) && input.command) {
     if (list.includes(`Exact: ${String(input.command)}`)) return true;
     const kinds = commandKinds(input.command);
-    return kinds.length > 0 && kinds.length <= MAX_KINDS && kinds.every((k) => list.includes(`Command: ${k}`));
+    return kinds.length > 0 && kinds.length <= MAX_KINDS && kinds.every((k) => list.includes(`Kind: ${k}`));
   }
   if (FILE_TOOLS.has(toolName)) {
     const folders = list.filter((r) => r.startsWith("Edit in: ")).map((r) => r.slice(9) + "\\");
@@ -170,7 +172,7 @@ export function blocked(list, toolName, input = {}) {
   if (SHELL_TOOLS.has(toolName) && input.command) {
     if (list.includes(`Exact: ${String(input.command)}`)) return true;
     const kinds = commandKinds(input.command);
-    const denied = list.filter((r) => r.startsWith("Command: ")).map((r) => r.slice(9));
+    const denied = list.filter((r) => r.startsWith("Kind: ") || r.startsWith("Command: ")).map((r) => r.slice(r.indexOf(": ") + 2));
     if (kinds.length) return kinds.some((k) => denied.includes(k));
     const words = String(input.command).toLowerCase();
     return denied.some((d) => new RegExp(`(^|[^\\w-])${d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")}($|[^\\w-])`).test(words));
@@ -178,10 +180,11 @@ export function blocked(list, toolName, input = {}) {
   return covered(list, toolName, input);
 }
 
-// Rules saved by older versions held the whole command ("Command: <full text>"). Turn them into kinds.
-// A kind rule looks exactly like what commandKinds makes ("npx @scope/pkg" included), so it is never re-read as old.
-const NEW_RULE = /^(?:Command: [a-z][\w.-]*(?: [a-z@][\w@./-]*)?|Exact: [\s\S]*|Edit in: .*|Tool: .*)$/;
-export function upgradeRule(rule) {
+// Older releases used Command: for both exact commands and kinds. Never widen an
+// ambiguous approval or narrow an existing program-wide denial.
+const NEW_RULE = /^(?:Kind: [a-z][\w.-]*(?: [a-z@][\w@./-]*)?|Exact: [\s\S]*|Edit in: .*|Tool: .*)$/;
+export function upgradeRule(rule, deny = false) {
+  if (deny && /^Command: [a-z][\w.-]*(?: [a-z@][\w@./-]*)?$/.test(rule)) return [rule];
   if (NEW_RULE.test(rule)) return [rule];
   const m = rule.match(/^([^:]+): ([\s\S]*)$/);
   if (!m) return [];

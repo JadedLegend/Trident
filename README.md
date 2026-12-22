@@ -51,6 +51,10 @@ npm start
 
 Then open `http://127.0.0.1:4317`.
 
+For local scripts, include `X-Trident-Local: 1` when reading data and `Content-Type: application/json` when sending changes. Use a current browser that sends `Sec-Fetch-Site` for the web interface.
+
+Older `Command:` approvals now cover only the exact text saved. Trident may ask again for related commands. New `npm run` approvals are specific to the full command, including arguments.
+
 ### Models and the OpenRouter key
 
 In **Settings**, pick the model for the Lead, Claude, Codex and OpenRouter. Each list comes from the service itself. Workers switch from their next task, and the Lead from its next message.

@@ -25,10 +25,10 @@ export function createGate({ rulesFile, emit, level = () => "ask" }) {
       return false;
     }
   };
-  // Older rules held one exact command each, so they never matched again: turn them into kinds.
+  // Keep old approvals exact and preserve existing denials.
   // A damaged list (not a list of words) counts as empty.
-  const upgrade = (list) => [...new Set((Array.isArray(list) ? list : []).filter((r) => typeof r === "string").flatMap(upgradeRule))];
-  const upgraded = { allow: upgrade(rules.allow), deny: upgrade(rules.deny) };
+  const upgrade = (list, deny) => [...new Set((Array.isArray(list) ? list : []).filter((r) => typeof r === "string").flatMap((r) => upgradeRule(r, deny)))];
+  const upgraded = { allow: upgrade(rules.allow, false), deny: upgrade(rules.deny, true) };
   if (JSON.stringify(upgraded) !== JSON.stringify({ allow: rules.allow, deny: rules.deny })) {
     rules = upgraded;
     save();
@@ -62,7 +62,7 @@ export function createGate({ rulesFile, emit, level = () => "ask" }) {
     pending.delete(id);
     const add = (list) => {
       for (const r of p.always.rules) if (!list.includes(r)) list.push(r);
-      if (!save()) emit({ type: "error", agent: "trident", text: "Your \"always\" answer couldn't be saved to data\\rules.json. It applies until Trident restarts." });
+      if (!save()) emit({ type: "error", agent: "trident", text: `Your "always" answer couldn't be saved to ${rulesFile}. It applies until Trident restarts.` });
     };
     if (decision === "always-allow") add(rules.allow);
     if (decision === "always-deny") add(rules.deny);

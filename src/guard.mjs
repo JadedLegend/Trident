@@ -9,8 +9,8 @@
 //     (a link or bookmark to it), not make it fetch things such as model lists.
 //   - JSON only: Trident's page sends changes as JSON, and another site can't send JSON to it without
 //     asking first, which Trident never agrees to.
-// Programs on this computer (scripts, curl) send no Origin and are let through, as before: they could
-// change Trident's files directly anyway.
+// Local scripts without browser metadata must send X-Trident-Local: 1 for data reads.
+// Changes from every client require Content-Type: application/json.
 
 // Trident's own addresses. Browsers leave out port 80, so on 80 the bare names count too.
 export const ownOrigins = (port) => {
@@ -30,7 +30,13 @@ export function refuse({ method, url, headers }, port) {
   if (method === "GET" || method === "HEAD") {
     // Another site may link to Trident's page, but not fetch, embed or stream anything from it.
     const openingThePage = String(url ?? "").split("?")[0] === "/" && headers["sec-fetch-mode"] === "navigate" && headers["sec-fetch-dest"] === "document";
-    return fromOwnPage || openingThePage ? null : OWN_PAGE;
+    if (openingThePage) return null;
+    if (headers.origin !== undefined && String(headers.origin).toLowerCase() !== address) return OWN_PAGE;
+    if (site === undefined) {
+      if (headers.origin || headers["x-trident-local"] === "1") return null;
+      return String(url ?? "").split("?")[0] === "/" ? null : OWN_PAGE;
+    }
+    return fromOwnPage ? null : OWN_PAGE;
   }
   // Browsers always name the page a change comes from, and Trident's page sends changes to its own
   // address. "null" means a page that hides where it is.
@@ -50,7 +56,7 @@ export function guard(req, res, port) {
   res.setHeader("content-security-policy", "frame-ancestors 'self'");
   res.setHeader("x-frame-options", "SAMEORIGIN");
   // Whether an answer is allowed depends on these, so a saved copy is never reused for another kind of request.
-  res.setHeader("vary", "Origin, Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest");
+  res.setHeader("vary", "Origin, Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest, X-Trident-Local");
   const why = refuse(req, port);
   if (why) res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end(why);
   return !!why;

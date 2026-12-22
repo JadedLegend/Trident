@@ -10,6 +10,15 @@ import { createGate } from "../src/gate.mjs";
 
 const allowed = (rules, command, tool = "PowerShell") => covered(rules, tool, { command });
 
+test("script approvals and quoted paths stay exact; CR separates commands", () => {
+  for (const command of ['"C:\\Program Files\\Tool.exe" build', 'npm run build', 'npm run-script build']) {
+    const { rules } = rulesFor("Command", { command });
+    assert.deepEqual(rules, [`Exact: ${command}`]);
+    assert.equal(allowed(rules, command.replace("build", "test")), false);
+  }
+  assert.deepEqual(commandKinds("echo hello\rgit status"), ["echo", "git status"]);
+});
+
 test("ordinary commands are named by the programs they run", () => {
   assert.deepEqual(commandKinds("git status"), ["git status"]);
   assert.deepEqual(commandKinds("git status; Get-ChildItem -Name"), ["get-childitem", "git status"]);
@@ -22,7 +31,7 @@ test("ordinary commands are named by the programs they run", () => {
   // redirects are not new commands, and quoted text stays together
   assert.deepEqual(commandKinds("git status 2>&1"), ["git status"]);
   assert.deepEqual(commandKinds("npm test 2>&1 | Select-Object -Last 20"), ["npm test", "select-object"]);
-  assert.deepEqual(commandKinds("npm run build &> log.txt"), ["npm run"]);
+  assert.deepEqual(commandKinds("npm test &> log.txt"), ["npm test"]);
   assert.deepEqual(commandKinds('git commit -m "tidy (x); rm old"'), ["git commit"]);
   assert.deepEqual(commandKinds('node -e "console.log(1)"'), ["node"]);
   // options before the sub-command
@@ -36,7 +45,7 @@ test("ordinary commands are named by the programs they run", () => {
 });
 
 test("a command can't hide behind an approved one", () => {
-  const rules = ["Command: echo", "Command: git status"];
+  const rules = ["Kind: echo", "Kind: git status"];
   // a PowerShell backtick-escaped quote (the shell runs Remove-Item; the old splitter thought it was quoted)
   assert.equal(allowed(rules, 'echo `"; Remove-Item -Recurse C:\\data; echo "'), false);
   // a program run from a variable, with or without quotes
@@ -81,7 +90,9 @@ test("folder approvals don't reach outside the folder", () => {
 test("old one-command approvals stay one command", () => {
   assert.deepEqual(upgradeRule("Bash: python report.py"), ["Exact: python report.py"]);
   assert.equal(allowed(upgradeRule("Bash: python report.py"), "python -c 'import os'"), false);
-  assert.deepEqual(upgradeRule("Command: git status"), ["Command: git status"]);
+  assert.deepEqual(upgradeRule("Command: git status"), ["Exact: git status"]);
+  assert.equal(allowed(upgradeRule("Command: echo"), "echo hello"), false);
+  assert.equal(blocked(upgradeRule("Command: echo", true), "Bash", { command: "echo hello" }), true);
   // every kind commandKinds can make survives a restart unchanged
   for (const c of ["npx @scope/pkg --help", "npm run build", "git log", "Get-ChildItem | % { $_ }", "node x.js"]) {
     for (const rule of rulesFor("Bash", { command: c }).rules) assert.deepEqual(upgradeRule(rule), [rule], rule);
@@ -89,7 +100,7 @@ test("old one-command approvals stay one command", () => {
 });
 
 test("a denied program blocks even a command Trident can't read", () => {
-  const deny = ["Command: rm"];
+  const deny = ["Kind: rm"];
   assert.equal(blocked(deny, "Bash", { command: "rm -rf x" }), true);
   assert.equal(blocked(deny, "Bash", { command: 'echo "`rm x`"' }), true);
   assert.equal(blocked(deny, "Bash", { command: 'echo "`ls`"' }), false);
