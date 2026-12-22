@@ -1387,9 +1387,21 @@ renderKey();
 const PERM_SAVED = { ask: "Saved. Agents ask before every command and file change.", auto: "Saved. A safety check decides; you're asked only when it's unsure.", off: "Saved. Agents won't ask. Anything waiting for you went ahead." };
 // If a change isn't saved, the choice goes back to what is really in effect.
 $("set-perm").addEventListener("change", async (ev) => {
-  const res = await post("/settings", { permissions: ev.target.value }).catch(() => null);
-  $("set-perm-saved").textContent = res?.ok ? PERM_SAVED[ev.target.value] : res ? await res.text() : "Couldn't reach Trident. Nothing changed.";
-  if (!res?.ok) ev.target.value = currentSettings?.permissions ?? "auto";
+  const select = ev.target, status = $("set-perm-saved");
+  if (select.disabled) return;
+  const permissions = select.value;
+  select.disabled = true;
+  status.textContent = "Saving…";
+  try {
+    const res = await post("/settings", { permissions });
+    if (res.ok) currentSettings.permissions = permissions;
+    status.textContent = res.ok ? PERM_SAVED[permissions] : await res.text();
+  } catch {
+    status.textContent = "Couldn't confirm the change. Reload to check permissions.";
+  } finally {
+    select.value = currentSettings.permissions ?? "auto";
+    select.disabled = false;
+  }
 });
 $("set-agents").addEventListener("change", async (ev) => {
   const res = await post("/settings", { maxAgents: Number(ev.target.value) }).catch(() => null);

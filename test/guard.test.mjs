@@ -19,7 +19,11 @@ test("Trident's own page may read and change things", () => {
 
 test("scripts on this computer (no Origin) still work", () => {
   ok("POST", { host: "127.0.0.1:4317", ...json });
-  ok("GET", { host: "127.0.0.1:4317" });
+  const host = "127.0.0.1:4317";
+  ok("GET", { host, "x-trident-local": "1" });
+  no("GET", { host });
+  no("HEAD", { host, origin: "https://example.org" });
+  ok("GET", { host, origin: `http://${host}` });
 });
 
 test("another website can't change anything", () => {

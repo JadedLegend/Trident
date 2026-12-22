@@ -51,6 +51,10 @@ npm start
 
 Then open `http://127.0.0.1:4317`.
 
+For local scripts, include `X-Trident-Local: 1` when reading data and `Content-Type: application/json` when sending changes. Use a current browser that sends `Sec-Fetch-Site` for the web interface.
+
+Older `Command:` approvals now cover only the exact text saved. Trident may ask again for related commands. New `npm run` approvals are specific to the full command, including arguments.
+
 ### Open it like a program
 
 To have Trident in the Start menu and on the desktop, run this once in Trident's folder:
