@@ -119,4 +119,4 @@ Today Trident is a working base: a Lead and its workers, a Library, separate wor
 
 ## Privacy
 
-Everything runs locally. Prompts go only to the AI services you've signed in to (Anthropic, OpenAI and, if set up, OpenRouter). Trident always uses your own Claude sign-in and ignores any leftover settings that would send Claude traffic elsewhere.
+Everything runs locally. Only Trident's own page can give it orders: other websites open in your browser can't change its settings, talk to its agents or read what it shows (they can only link to it). Current browsers also stop them from making Trident fetch anything for them. Prompts go only to the AI services you've signed in to (Anthropic, OpenAI and, if set up, OpenRouter). Trident always uses your own Claude sign-in and ignores any leftover settings that would send Claude traffic elsewhere.

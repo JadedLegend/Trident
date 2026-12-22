@@ -11,14 +11,23 @@ import { rulesFor, covered, blocked, upgradeRule } from "./permissions.mjs";
 export function createGate({ rulesFile, emit, level = () => "ask" }) {
   let rules = { allow: [], deny: [] };
   try {
-    rules = JSON.parse(readFileSync(rulesFile, "utf8"));
+    const saved = JSON.parse(readFileSync(rulesFile, "utf8"));
+    if (saved && typeof saved === "object") rules = saved;
   } catch {}
+  // Returns false when the file can't be written (full disk, read-only folder): the rules still apply until
+  // Trident restarts, and nothing that waits on an answer is left hanging.
   const save = () => {
-    mkdirSync(dirname(rulesFile), { recursive: true });
-    writeFileSync(rulesFile, JSON.stringify(rules, null, 2));
+    try {
+      mkdirSync(dirname(rulesFile), { recursive: true });
+      writeFileSync(rulesFile, JSON.stringify(rules, null, 2));
+      return true;
+    } catch {
+      return false;
+    }
   };
   // Older rules held one exact command each, so they never matched again: turn them into kinds.
-  const upgrade = (list = []) => [...new Set(list.flatMap(upgradeRule))];
+  // A damaged list (not a list of words) counts as empty.
+  const upgrade = (list) => [...new Set((Array.isArray(list) ? list : []).filter((r) => typeof r === "string").flatMap(upgradeRule))];
   const upgraded = { allow: upgrade(rules.allow), deny: upgrade(rules.deny) };
   if (JSON.stringify(upgraded) !== JSON.stringify({ allow: rules.allow, deny: rules.deny })) {
     rules = upgraded;
@@ -51,7 +60,10 @@ export function createGate({ rulesFile, emit, level = () => "ask" }) {
     const p = pending.get(id);
     if (!p) return false;
     pending.delete(id);
-    const add = (list) => { for (const r of p.always.rules) if (!list.includes(r)) list.push(r); save(); };
+    const add = (list) => {
+      for (const r of p.always.rules) if (!list.includes(r)) list.push(r);
+      if (!save()) emit({ type: "error", agent: "trident", text: "Your \"always\" answer couldn't be saved to data\\rules.json. It applies until Trident restarts." });
+    };
     if (decision === "always-allow") add(rules.allow);
     if (decision === "always-deny") add(rules.deny);
     const allowed = decision === "allow" || decision === "always-allow";

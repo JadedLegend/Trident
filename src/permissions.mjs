@@ -5,7 +5,8 @@
 //   off   nothing asks; agents just do it
 //
 // Checkers can't use the file-editing tools at any level (team.mjs refuses them).
-import { dirname } from "node:path";
+import { win32 } from "node:path";
+import { statSync } from "node:fs";
 
 export const LEVELS = ["ask", "auto", "off"];
 export const DEFAULT_LEVEL = "auto";
@@ -34,64 +35,98 @@ const SHELL_TOOLS = new Set(["Bash", "PowerShell", "Command"]);
 const FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 // Programs whose second word says what they do ("git status" vs "git push").
 const TWO_WORD = new Set(["git", "npm", "npx", "pnpm", "yarn", "bun", "cargo", "go", "dotnet", "docker", "gh", "pip", "uv", "winget", "choco"]);
+// Options that never take a value, so the word after them is still the sub-command ("git --no-pager log").
+// Any other option before the sub-command may take a value ("git -C dir status"), so the command is exact-only.
+const FLAG_ONLY = new Set(["-y", "--yes", "-q", "--quiet", "--silent", "--no-pager", "--no-color", "--no-install"]);
 // A command with more programs than this is a script: "always" then covers only that exact script.
 const MAX_KINDS = 6;
 
 // `pwsh.exe -NoProfile -Command '...'`, `bash -c "..."`, `cmd /c ...` -> the command inside.
-const WRAPPER = /^"?[^"\s]*?\b(?:pwsh|powershell|bash|sh|cmd)(?:\.exe)?"?\s+(?:-(?:NoProfile|NoLogo|NonInteractive|ExecutionPolicy\s+\S+|lc?)\s+)*(?:-Command|-c|\/c)\s+([\s\S]+)$/i;
+// `cmd` says whether cmd.exe runs it: there, single quotes are ordinary characters.
+const WRAPPER = /^"?[^"\s]*?\b(pwsh|powershell|bash|sh|cmd)(?:\.exe)?"?\s+(?:-(?:NoProfile|NoLogo|NonInteractive|ExecutionPolicy\s+\S+|lc?)\s+)*(?:-Command|-c|\/c)\s+([\s\S]+)$/i;
 function unwrap(command) {
-  let c = String(command).trim();
+  let c = String(command).trim(), cmd = false;
   for (let i = 0; i < 3; i++) {
     const m = c.match(WRAPPER);
     if (!m) break;
-    c = m[1].trim();
+    if (m[1].toLowerCase() === "cmd") cmd = true;
+    c = m[2].trim();
     if (c.length > 1 && (c[0] === "'" || c[0] === '"') && c.at(-1) === c[0]) c = c.slice(1, -1);
   }
-  return c;
+  return { text: c, cmd };
 }
 
-// Split a command into pieces at ; && || | newlines { } ( ), but not inside quoted text.
-function splitOutsideQuotes(text) {
+// Split a command into pieces at ; & && || | newlines { } ( ). Quoted text stays together. Returns null when
+// the command can't be read safely: a quote left open, or "$(...)" inside double quotes (both shells run a
+// command there). Under cmd.exe single quotes are ordinary characters. "&" next to ">" is a redirect
+// ("2>&1", "&> log"), not a new command.
+function splitCommand(text, { singleQuotes = true } = {}) {
   const parts = [];
   let cur = "", quote = null;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (quote) {
       if (ch === quote) quote = null;
+      else if (quote === '"' && ch === "$" && text[i + 1] === "(") return null;
       cur += ch;
-    } else if (ch === "'" || ch === '"') {
+    } else if (ch === '"' || (ch === "'" && singleQuotes)) {
       quote = ch;
       cur += ch;
-    } else if (";|{}()\n".includes(ch) || (ch === "&" && text[i + 1] === "&")) {
+    } else if (ch === "&" && (text[i - 1] === ">" || text[i + 1] === ">")) {
+      cur += ch;
+    } else if (";|&{}()\n".includes(ch)) {
       parts.push(cur);
       cur = "";
-      if (ch === "&" || (ch === "|" && text[i + 1] === "|")) i++;
+      if ((ch === "&" || ch === "|") && text[i + 1] === ch) i++;
     } else cur += ch;
   }
+  if (quote) return null;
   parts.push(cur);
   return parts;
 }
 
+// PowerShell's short names for the two programs that run a block for each item.
+const ALIASES = { "%": "foreach-object", "?": "where-object" };
+
 // The programs a command runs, lower-cased: "git status; Get-ChildItem -Name" -> ["get-childitem", "git status"].
-// Commands inside loops, blocks and (sub-expressions) count too. A program run from a variable (& $cmd) can't be
-// named, so such a command gets no kinds and "always" covers only that exact command.
+// Commands inside loops, blocks, (sub-expressions) and "$(...)" count too. When Trident can't be sure what a
+// command runs, it gets no kinds and "always" covers only that exact command. That is the case for:
+//   - escaped quotes and backticks, which PowerShell and bash read differently, or a quote left open
+//   - "$(...)" inside double quotes
+//   - a program run from a variable (& $cmd, & "$cmd", . $script)
+//   - .NET calls that can do anything ([IO.File]::Delete(...), $file.Delete(), (Get-Item x).Delete())
+//   - any piece that doesn't start with a plain program name
 export function commandKinds(command) {
+  const { text, cmd } = unwrap(command);
+  if (/`|\\["']/.test(text)) return [];
+  if (/(^|[\s;|&({])[&.]\s*["'(]?\s*\$/.test(text)) return [];
+  if (/\[[\w.]+\]::/.test(text) || /(\$[\w:]+|\))(\.\w+)*\.\w+\s*\(/.test(text)) return [];
+  const segments = splitCommand(text, { singleQuotes: !cmd });
+  if (!segments) return [];
   const kinds = new Set();
-  const text = unwrap(command);
-  if (/(^|[\s;|&({])[&.]\s*\$/.test(text)) return [];
-  for (let seg of splitOutsideQuotes(text)) {
-    seg = seg.trim().replace(/^\$\w+\s+in\s+/i, "").replace(/^\$[\w:{}()]+\s*=\s*/, "").replace(/^(?:[&@(]\s*|\.\s+)+/, ""); // "& prog", ". script"; ".Count" after ( ) is not a program
+  for (let seg of segments) {
+    seg = seg.trim().replace(/^\$\w+\s+in\s+/i, "").replace(/^\$[\w:{}()]+\s*=\s*/, "").replace(/^(?:@\s*|\.\s+)+/, ""); // "$f in $list", "$x = prog", "@(", ". script"
+    if (!seg || /^["']+$/.test(seg)) continue;
+    if (/^\$[\w:]+(\.\w+)*(\s|$)/.test(seg) || /^\.\w+(\s|$)/.test(seg)) continue; // a value ($_.Name -like ..., .Count), not a program
     const words = seg.split(/\s+/);
-    const first = (words[0] ?? "").replace(/^["']|["']$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, "");
-    if (!/^[a-z][\w.-]*$/.test(first)) continue;
-    const second = (words.slice(1).find((w) => !w.startsWith("-")) ?? "").toLowerCase(); // npx -y pkg -> "npx pkg"
-    kinds.add(TWO_WORD.has(first) && /^[a-z@][\w@./-]*$/.test(second) ? `${first} ${second}` : first);
+    const name = words[0].replace(/^["']+|["']+$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, "");
+    const first = ALIASES[name] ?? name;
+    if (!/^[a-z][\w.-]*$/.test(first)) return [];
+    if (!TWO_WORD.has(first)) { kinds.add(first); continue; }
+    const at = words.findIndex((w, i) => i > 0 && !w.startsWith("-"));
+    const before = words.slice(1, at === -1 ? undefined : at);
+    if (before.some((w) => !FLAG_ONLY.has(w.toLowerCase()) && !w.includes("="))) return []; // "git -C dir status"
+    const second = (at === -1 ? "" : words[at]).toLowerCase(); // npx -y pkg -> "npx pkg"
+    kinds.add(/^[a-z@][\w@./-]*$/.test(second) ? `${first} ${second}` : first);
   }
   return [...kinds].sort();
 }
 
 const filePaths = (input) => String(input.file_path ?? input.notebook_path ?? "").split(", ").filter(Boolean);
-const norm = (p) => p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+const isFolder = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+
+// A folder or file path in one form: backslashes, ".." worked out, no trailing slash, lower case.
+const norm = (p) => win32.normalize(p.replace(/\//g, "\\")).replace(/\\+$/, "").toLowerCase();
 
 // The rules one "always" answer adds, and a plain description of what they cover.
 export function rulesFor(toolName, input = {}) {
@@ -102,8 +137,9 @@ export function rulesFor(toolName, input = {}) {
   }
   if (FILE_TOOLS.has(toolName)) {
     const paths = filePaths(input);
-    // Codex reports its own folder when it asks for edits, so a path may already be a folder.
-    const dirs = [...new Set(paths.map((p) => norm(/\.[\w]+$/.test(p) ? dirname(p) : p)))];
+    // Codex sometimes asks for a whole folder (one that exists), otherwise a path is a file: its folder counts.
+    // The disk says which, so a folder named like "app.v2" isn't taken for a file (which would cover its parent).
+    const dirs = [...new Set(paths.map((p) => norm(isFolder(p) ? p : win32.dirname(p))))];
     if (dirs.length) return { rules: dirs.map((d) => `Edit in: ${d}`), covers: `file changes in ${dirs.join(", ")}` };
   }
   return { rules: [`Tool: ${toolName}`], covers: `every ${toolName}` };
@@ -119,28 +155,36 @@ export function covered(list, toolName, input = {}) {
   if (FILE_TOOLS.has(toolName)) {
     const folders = list.filter((r) => r.startsWith("Edit in: ")).map((r) => r.slice(9) + "\\");
     const paths = filePaths(input);
-    return paths.length > 0 && paths.every((p) => folders.some((f) => (norm(p) + "\\").startsWith(f)));
+    // Only full paths count, with ".." worked out first, so a path can't step out of an approved folder.
+    return paths.length > 0 && paths.every((p) => win32.isAbsolute(p) && folders.some((f) => (norm(p) + "\\").startsWith(f)));
   }
   return list.includes(`Tool: ${toolName}`);
 }
 
 // Whether any saved rule blocks this action ("always deny" on one program blocks every command using it).
+// When Trident can't tell what a command runs, a denied program named anywhere in it blocks it.
 export function blocked(list, toolName, input = {}) {
   if (SHELL_TOOLS.has(toolName) && input.command) {
     if (list.includes(`Exact: ${String(input.command)}`)) return true;
-    return commandKinds(input.command).some((k) => list.includes(`Command: ${k}`));
+    const kinds = commandKinds(input.command);
+    const denied = list.filter((r) => r.startsWith("Command: ")).map((r) => r.slice(9));
+    if (kinds.length) return kinds.some((k) => denied.includes(k));
+    const words = String(input.command).toLowerCase();
+    return denied.some((d) => new RegExp(`(^|[^\\w-])${d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")}($|[^\\w-])`).test(words));
   }
   return covered(list, toolName, input);
 }
 
 // Rules saved by older versions held the whole command ("Command: <full text>"). Turn them into kinds.
-const NEW_RULE = /^(?:Command: [a-z][\w.-]*(?: [a-z][\w-]*)?|Exact: [\s\S]*|Edit in: .*|Tool: .*)$/;
+// A kind rule looks exactly like what commandKinds makes ("npx @scope/pkg" included), so it is never re-read as old.
+const NEW_RULE = /^(?:Command: [a-z][\w.-]*(?: [a-z@][\w@./-]*)?|Exact: [\s\S]*|Edit in: .*|Tool: .*)$/;
 export function upgradeRule(rule) {
   if (NEW_RULE.test(rule)) return [rule];
   const m = rule.match(/^([^:]+): ([\s\S]*)$/);
   if (!m) return [];
   const [, tool, summary] = m;
-  if (SHELL_TOOLS.has(tool)) return rulesFor(tool, { command: summary }).rules;
+  // An old approval covered one exact command, so it still does (it never grows into a whole program).
+  if (SHELL_TOOLS.has(tool)) return [`Exact: ${summary}`];
   if (FILE_TOOLS.has(tool)) return rulesFor(tool, { file_path: summary }).rules;
   return [`Tool: ${tool}`];
 }
