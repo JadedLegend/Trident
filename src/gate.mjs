@@ -62,7 +62,7 @@ export function createGate({ rulesFile, emit, level = () => "ask" }) {
     pending.delete(id);
     const add = (list) => {
       for (const r of p.always.rules) if (!list.includes(r)) list.push(r);
-      if (!save()) emit({ type: "error", agent: "trident", text: "Your \"always\" answer couldn't be saved to data\\rules.json. It applies until Trident restarts." });
+      if (!save()) emit({ type: "error", agent: "trident", text: `Your "always" answer couldn't be saved to ${rulesFile}. It applies until Trident restarts.` });
     };
     if (decision === "always-allow") add(rules.allow);
     if (decision === "always-deny") add(rules.deny);
