@@ -432,6 +432,11 @@
     .top, .needs, .composer { padding-inline: 1rem; }
     .log { padding: 1rem; }
   }
+    #perm-options { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
+    #perm-options label { display: flex; align-items: baseline; gap: 10px; padding: 10px 8px; border-radius: 8px; cursor: pointer; }
+    #perm-options label:has(:checked) { background: color-mix(in srgb, currentColor 8%, transparent); }
+    #perm-options input { width: 1em; height: 1em; flex: none; margin: 0; }
+    #perm-options strong { display: block; }
 </style>
 </head>
 <body>
@@ -776,15 +781,16 @@
     </section>
     <section aria-labelledby="set-perm-title">
       <h2 class="ds-section-title" id="set-perm-title">Permissions</h2>
-      <p class="hint">How much agents ask before they act. <strong>Ask</strong>: before commands and file changes. <strong>Auto</strong>: a safety check decides and asks you only when it's unsure. <strong>Off</strong>: never asks. Checkers can't use the file-editing tools at any level.</p>
-      <div class="ds-field">
-        <label class="ds-label" for="set-perm">Agents ask</label>
-        <select class="ds-select ds-input" id="set-perm" aria-describedby="set-perm-hint">
-          <option value="ask">Ask every time</option>
-          <option value="auto">Auto: ask only when unsure</option>
-          <option value="off">Off: never ask</option>
-        </select>
-      </div>
+      <form id="set-perm" method="post" action="/settings" aria-labelledby="set-perm-title">
+        <fieldset id="perm-options" aria-describedby="set-perm-hint">
+          <legend class="ds-label">How often should agents ask?</legend>
+          <label><input type="radio" name="permissions" value="ask" required><span><strong>Ask first</strong>Review commands and changes that need approval. Saved approvals still apply.</span></label>
+          <label><input type="radio" name="permissions" value="edits"><span><strong>Accept edits</strong>Let Claude edit project files automatically. Codex already edits its workspace. Both can ask about commands.</span></label>
+          <label><input type="radio" name="permissions" value="auto"><span><strong>Auto · default</strong>Let agents handle routine edits and commands. Ask when they need more permission.</span></label>
+          <label><input type="radio" name="permissions" value="off"><span><strong>Full access</strong>Allow work outside the project without asking. Saving this also approves all waiting requests.</span></label>
+          <button class="ds-btn ds-btn-primary" type="submit">Save permissions</button>
+        </fieldset>
+      </form>
       <p class="hint" id="set-perm-hint">The Lead switches right away; workers from their next task.</p>
       <p class="saved" id="set-perm-saved" role="status"></p>
     </section>
@@ -1264,7 +1270,7 @@ var currentSettings = { models: {} };
 function renderSettings(s) {
   currentSettings = s;
   $("set-agents").value = String(s.maxAgents);
-  $("set-perm").value = s.permissions ?? "auto";
+  $("set-perm").elements.permissions.value = s.permissions ?? "auto";
   renderModels();
 }
 
@@ -1384,13 +1390,16 @@ function renderKey(editing = false) {
   if (editing) form.querySelector("input").focus();
 }
 renderKey();
-const PERM_SAVED = { ask: "Saved. Agents ask before every command and file change.", auto: "Saved. A safety check decides; you're asked only when it's unsure.", off: "Saved. Agents won't ask. Anything waiting for you went ahead." };
+const PERM_SAVED = { ask: "Saved: Ask first.", edits: "Saved: Accept edits.", auto: "Saved: Auto.", off: "Saved: Full access." };
 // If a change isn't saved, the choice goes back to what is really in effect.
-$("set-perm").addEventListener("change", async (ev) => {
-  const select = ev.target, status = $("set-perm-saved");
-  if (select.disabled) return;
+$("set-perm").addEventListener("change", () => { $("set-perm-saved").textContent = "Unsaved choice."; });
+$("set-perm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const options = $("perm-options"), status = $("set-perm-saved");
+  if (options.disabled) return;
+  const select = ev.currentTarget.elements.permissions;
   const permissions = select.value;
-  select.disabled = true;
+  options.disabled = true;
   status.textContent = "Saving…";
   try {
     const res = await post("/settings", { permissions });
@@ -1400,7 +1409,7 @@ $("set-perm").addEventListener("change", async (ev) => {
     status.textContent = "Couldn't confirm the change. Reload to check permissions.";
   } finally {
     select.value = currentSettings.permissions ?? "auto";
-    select.disabled = false;
+    options.disabled = false;
   }
 });
 $("set-agents").addEventListener("change", async (ev) => {

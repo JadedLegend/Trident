@@ -5,7 +5,7 @@ import { LEVELS, DEFAULT_LEVEL } from "./permissions.mjs";
 
 // maxAgents: how many workers may be working at the same moment, per workplace.
 // models: which model each agent uses; empty means that service's default.
-// permissions: how much agents ask before acting (ask, auto or off; see permissions.mjs).
+// permissions: how much agents ask before acting (see permissions.mjs).
 const DEFAULTS = { maxAgents: 3, permissions: DEFAULT_LEVEL, models: { lead: "", claude: "", codex: "", openrouter: "" } };
 export const MODEL_AGENTS = Object.keys(DEFAULTS.models);
 
@@ -28,7 +28,7 @@ export function openSettings({ file, emit }) {
         next.maxAgents = n;
       }
       if ("permissions" in changes) {
-        if (!LEVELS.includes(changes.permissions)) return { error: "Pick Ask, Auto or Off." };
+        if (!LEVELS.includes(changes.permissions)) return { error: "Pick Ask first, Accept edits, Auto or Full access." };
         next.permissions = changes.permissions;
       }
       if (changes.models && typeof changes.models === "object") {

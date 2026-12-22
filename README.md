@@ -28,9 +28,10 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
 - **Ask several.** Put one question to several models and see their answers side by side.
 - **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
 - **Permissions.** In **Settings**, pick how much agents ask before they act:
-  - **Ask:** before commands and file changes.
+  - **Ask first:** review commands and changes that need approval. Saved rules and workers' own copies still apply.
+  - **Accept edits:** Claude accepts routine project edits automatically. Codex can edit its workspace and still asks about untrusted commands, as in Ask first.
   - **Auto** (the default): a safety check decides, and you're asked only when it's unsure.
-  - **Off:** agents never ask.
+  - **Full access:** agents can work outside the project without asking. Saving this setting also approves waiting requests.
   - When something does ask, you can allow once, deny, always allow or always deny. "Always" covers a kind of action, such as every `git status` or every change in one folder, and the card says what it covers. Checkers can't use the file-editing tools at any level.
 
 ## Requirements
@@ -53,7 +54,7 @@ Then open `http://127.0.0.1:4317`.
 
 For local scripts, include `X-Trident-Local: 1` when reading data and `Content-Type: application/json` when sending changes. Use a current browser that sends `Sec-Fetch-Site` for the web interface.
 
-Older `Command:` approvals now cover only the exact text saved. Trident may ask again for related commands. New `npm run` approvals are specific to the full command, including arguments.
+Older `Command:` approvals cover the text saved. With **Always allow**, Trident remembers a named npm script such as `npm run build` across projects and argument changes. Other scripts get their own approvals.
 
 ### Open it like a program
 
