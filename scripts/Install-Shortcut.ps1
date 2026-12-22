@@ -49,7 +49,7 @@ function New-IconImage([int]$Size) {
   $layout.LineAlignment = [System.Drawing.StringAlignment]::Center
   $area = New-Object System.Drawing.RectangleF 0, ([float]($Size * 0.03)), $Size, $Size
   $g.DrawString([string][char]0x03A8, $font, [System.Drawing.Brushes]::White, $area, $layout)
-  $g.Dispose()
+  $shape.Dispose(); $orange.Dispose(); $font.Dispose(); $layout.Dispose(); $g.Dispose()
   try {
     if ($Size -ge 256) {
       $stream = New-Object System.IO.MemoryStream
