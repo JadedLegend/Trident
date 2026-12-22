@@ -108,6 +108,7 @@ export function commandKinds(command) {
     seg = seg.trim().replace(/^\$\w+\s+in\s+/i, "").replace(/^\$[\w:{}()]+\s*=\s*/, "").replace(/^(?:@\s*|\.\s+)+/, ""); // "$f in $list", "$x = prog", "@(", ". script"
     if (!seg || /^["']+$/.test(seg)) continue;
     if (/^\$[\w:]+(\.\w+)*(\s|$)/.test(seg) || /^\.\w+(\s|$)/.test(seg)) continue; // a value ($_.Name -like ..., .Count), not a program
+    if (/^["'][^"']*\s/.test(seg)) return [];
     const words = seg.split(/\s+/);
     if (/["']/.test(words[0])) return []; // A quoted executable may span several words.
     const name = words[0].replace(/^["']+|["']+$/g, "").split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, "");
