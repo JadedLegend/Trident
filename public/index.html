@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Trident</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23d65c2a'/%3E%3Ctext x='32' y='47' font-size='42' font-family='Segoe UI,Arial,sans-serif' font-weight='700' text-anchor='middle' fill='white'%3E%CE%A8%3C/text%3E%3C/svg%3E" />
 <link rel="stylesheet" href="/ember.css" />
 <style>
   /* Host isolation (from the Ember kit) */
@@ -13,6 +14,8 @@
   /* Layout only */
   html, body { margin: 0; height: 100%; background: var(--background); }
   [hidden] { display: none !important; }
+  .lost { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; margin: 0; padding: 0.75rem 1rem; background: var(--destructive); color: var(--destructive-foreground); font-family: var(--font-sans); font-size: 0.9375rem; text-align: center; }
+  .lost code { font-size: 0.875rem; }
   .ds { height: 100vh; display: grid; grid-template-columns: 15rem minmax(0, 1fr); font-family: var(--font-sans); }
   .workarea { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   .workarea > .main { flex: 1; }
@@ -432,6 +435,7 @@
 </style>
 </head>
 <body>
+<p class="lost" id="lost" role="alert" hidden>Trident has stopped, or can't be reached. Start it again with the Trident shortcut (or <code>npm start</code>); this page reconnects by itself. If it stopped on its own, the reason is in <code>data\server-errors.log</code>.</p>
 <div class="ds">
  <nav class="sidebar" aria-label="Workplaces">
   <p class="brand">Trident</p>
@@ -1033,7 +1037,12 @@ function switchTo(id) {
 }
 
 const seen = new Set();
-new EventSource("/events").onmessage = (ev) => {
+// When Trident stops (or can't be reached), say so; the page reconnects by itself when it's back.
+const events = new EventSource("/events");
+let lostTimer = null;
+events.addEventListener("error", () => { lostTimer ??= setTimeout(() => { $("lost").hidden = false; }, 4000); });
+events.addEventListener("open", () => { clearTimeout(lostTimer); lostTimer = null; $("lost").hidden = true; });
+events.onmessage = (ev) => {
   const e = JSON.parse(ev.data);
   if (e.type === "delta") {
     if (e.wp && e.wp !== current) return;
