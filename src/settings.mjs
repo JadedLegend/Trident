@@ -17,6 +17,8 @@ export function openSettings({ file, emit }) {
     const saved = JSON.parse(readFileSync(file, "utf8"));
     s = { ...s, ...saved, models: { ...s.models, ...saved.models } };
   } catch {}
+  // A background the screen doesn't know (a hand-edited file, another version) falls back to the default.
+  if (!BACKGROUNDS.includes(s.background)) s.background = DEFAULTS.background;
   const announce = () => emit({ type: "settings", settings: s });
   return {
     get: () => s,

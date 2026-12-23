@@ -2,6 +2,7 @@
 //   GET  /            the interface
 //   GET  /events      live updates for every workplace (server-sent events); replays history on connect
 //   POST /workplaces  { name, folder?, members?, mode?, rules?, knowledge? }   make a new workplace
+//   GET  /fonts/*.woff2   the page's own fonts
 //   GET  /canvas.js, /canvas/image?wp=&file=   POST /canvas/get|save|image   the Canvas
 //   POST /overview/info|update|knowledge/add|knowledge/remove   a workplace's overview
 //   POST /folder/pick|scan|clone                   project setup: choose, check or copy a folder
@@ -18,7 +19,7 @@
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
 //   GET  /about                                    { app: "trident", root }: which Trident this is (for the shortcut)
 import { createServer } from "node:http";
-import { readFileSync, appendFileSync, mkdirSync } from "node:fs";
+import { readFileSync, appendFileSync, mkdirSync, existsSync } from "node:fs";
 import { join, dirname, resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGate } from "./gate.mjs";
@@ -123,6 +124,8 @@ const catalog = openCatalog({ codex });
 openrouter?.check().then((problem) => problem && emit({ type: "error", agent: "openrouter", text: problem })).catch(() => {});
 
 const html = () => readFileSync(join(root, "public", "index.html"));
+// Only plain font file names, so a request can never reach outside public/fonts.
+const FONT_FILE = /^\/fonts\/[a-z0-9-]+\.woff2$/;
 
 async function body(req) {
   let raw = "";
@@ -158,6 +161,9 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "GET" && (req.url === "/ember.css" || req.url === "/cognitive.css")) {
       res.writeHead(200, { "content-type": "text/css; charset=utf-8" }).end(readFileSync(join(root, "public", req.url.slice(1))));
+    } else if (req.method === "GET" && FONT_FILE.test(req.url) && existsSync(join(root, "public", req.url))) {
+      // The page's own fonts (public/fonts): served from here so the page never asks another site.
+      res.writeHead(200, { "content-type": "font/woff2", "cache-control": "max-age=31536000, immutable" }).end(readFileSync(join(root, "public", req.url)));
     } else if (req.method === "GET" && req.url === "/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
