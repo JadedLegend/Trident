@@ -13,6 +13,7 @@
 //
 //   <dir>/settings.json   { name, job, focus, tools, maxTurns, minutes, ...anything a newer version adds }
 //                         focus: a workplace id that pins the project, or null
+//   <dir>/settings.json.broken-<time>   a settings.json that couldn't be read, kept as it was before a save replaced it
 //   <dir>/dreams.jsonl    the full history, never shortened. Only ever added to. Each dream writes several lines with
 //                         the same id, each { v: 2, id, at, status, wp, ... }, in this order:
 //                           started     { picked, score, tools, stages: { plan, research, write }, job, model }
@@ -23,6 +24,7 @@
 //                         and then exactly one end line:
 //                           finished | failed | stopped | interrupted   { started, ideas: [{ title, key, idea, why, firstStep, sources }], error?, answer? }
 //                         "interrupted" is written when Trident next starts, for a dream it was forced to quit in the middle of.
+//                         "stopped" is only Stop, a removed workplace or Trident closing; a dream that hits the time limit is "failed".
 //                         Older lines are { v: 1, id, at, wp, picked, score, tools, job, model, ideas } or { v: 1, ..., error }.
 //
 // What it may use lives in one place: the `tools` setting (default DREAMER_TOOLS, web only). Each stage gets only its
@@ -33,7 +35,7 @@
 // It only runs when you press the button (it spends plan usage): no timer, no schedule.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, constants, copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { slugify } from "./atlas.mjs";
@@ -236,16 +238,19 @@ export function dreamerToolCheck({ tools, folder, brief = "" }) {
   return (name, input) => {
     const args = input && typeof input === "object" ? input : {};
     if (!allowed.has(name)) return "The Dreamer can't use that tool.";
-    // Known limits, to settle before turning file tools on (they'd go to the plan stage only, which has no web):
-    // the secret check sees Grep's path, not every file it searches, so a search over the whole folder can match
-    // inside a .env that git doesn't ignore (Grep skips ignored files). And the questions plan writes are checked
-    // against the project details, not against the files it read.
+    // File tools would go to the plan stage only, which has no web. Grep may only list matching files (see below),
+    // so file text reaches the plan through Read alone, which refuses secret files.
     if (FILE_TOOLS.has(name)) {
       const path = name === "Read" ? args.file_path : args.path;
       if (name === "Read" && (typeof path !== "string" || !path.trim())) return "Say which file to read.";
       if (path !== undefined && path !== null && path !== "") {
         if (!insideFolder(folder, String(path))) return "The Dreamer can only read inside the project's folder.";
         if (secretPath(folder, String(path))) return "The Dreamer doesn't read secret files such as .env or keys.";
+      }
+      // Grep may only list which files match. Its text view would show the inside of a file that isn't ignored,
+      // such as a .env, without the secret-file check; to see text the Dreamer opens the file with Read, which is checked.
+      if (name === "Grep" && args.output_mode !== undefined && args.output_mode !== "files_with_matches") {
+        return "Search for which files match, then read one with Read.";
       }
       const pattern = name === "Glob" ? args.pattern : args.glob;
       if (!safeGlob(pattern)) return "Keep file patterns inside the project's folder.";
@@ -460,7 +465,7 @@ function pageText({ idea, why, firstStep, sources }) {
 function numbered(title, n) {
   const room = 60 - String(n).length - 1;
   let base = title;
-  while (base && slugify(base).length > room && slugify(base) !== "page") base = base.slice(0, -1).trimEnd();
+  while (base && slugify(base).length > room) base = base.slice(0, -1).trimEnd();
   return `${base} (${n})`;
 }
 
@@ -506,10 +511,32 @@ export function openDreamer({ dir, emit, workplaces, atlas, research, modelOf = 
     return typeof focus === "string" && !workplaces.get(focus);
   };
 
-  // Only the keys that changed are written; everything else in the file stays as it was.
+  // Only the keys that changed are written; everything else in the file stays as it was. A settings.json that is
+  // there but can't be read as settings (hand-edited and left half done, say) is copied first to
+  // settings.json.broken-<time> next to it, never over an earlier copy, so the new file loses nothing. A file that
+  // isn't there, or is empty, is the normal case: nothing to keep. Gives the copy's name, or null when none was made.
   function saveSettings(changes) {
-    writeFileSync(`${settingsFile}.tmp`, JSON.stringify({ ...savedSettings(), ...changes }, null, 2));
+    const text = readOr(settingsFile);
+    let saved = {};
+    let copy = null;
+    if (text !== null && text.trim()) {
+      try { saved = JSON.parse(text); } catch { saved = null; }
+      if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+        saved = {};
+        copy = keepBroken();
+      }
+    }
+    writeFileSync(`${settingsFile}.tmp`, JSON.stringify({ ...saved, ...changes }, null, 2));
     renameSync(`${settingsFile}.tmp`, settingsFile);
+    return copy;
+  }
+  function keepBroken() {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    for (let n = 1; ; n++) {
+      const name = `settings.json.broken-${stamp}${n > 1 ? `-${n}` : ""}`;
+      try { copyFileSync(settingsFile, join(dir, name), constants.COPYFILE_EXCL); return name; }
+      catch (err) { if (err.code !== "EEXIST") throw err; }
+    }
   }
 
   // ---- The history ----
@@ -766,8 +793,10 @@ export function openDreamer({ dir, emit, workplaces, atlas, research, modelOf = 
       dream.end("finished");
       return { wp: w.id, ideas: dream.saved };
     } catch (err) {
-      const error = err?.message ?? String(err);
-      dream.end(signal.aborted || err?.stopped ? "stopped" : "failed", { error, ...err?.extra });
+      // Running out of time is a failure, not a stop: you didn't stop it. The time limit's message is what's kept.
+      const timedOut = signal.reason?.timedOut === true;
+      const error = timedOut ? signal.reason.message : err?.message ?? String(err);
+      dream.end(!timedOut && (signal.aborted || err?.stopped) ? "stopped" : "failed", { error, ...err?.extra });
       return { error, wp: w.id, ...(dream.saved.length && { ideas: dream.saved }) };
     }
   }
@@ -819,9 +848,14 @@ export function openDreamer({ dir, emit, workplaces, atlas, research, modelOf = 
         if (whole(patch.minutes, 1, 120) === null) return { error: "Give the Dreamer a time limit from 1 to 120 minutes." };
         next.minutes = patch.minutes;
       }
-      saveSettings(next);
+      let copy;
+      try { copy = saveSettings(next); }
+      catch (err) { return { error: `Trident couldn't save the Dreamer's settings: ${err?.message ?? err}` }; }
       changed();
-      return { settings: settings() };
+      return {
+        settings: settings(),
+        ...(copy && { notice: `The Dreamer's settings file couldn't be read, so Trident kept a copy of it as ${copy} and started a new one with your change.` }),
+      };
     },
 
     // One dream at a time. The flag is set before anything waits, so a second press is refused.
@@ -836,7 +870,7 @@ export function openDreamer({ dir, emit, workplaces, atlas, research, modelOf = 
       try {
         changed();
         // The time limit counts from when Claude is first asked, and covers all three stages.
-        const startClock = () => { timer = setTimeout(() => controller.abort(new Error(TOO_LONG)), timeLimitMs ?? settings().minutes * 60 * 1000); };
+        const startClock = () => { timer = setTimeout(() => controller.abort(Object.assign(new Error(TOO_LONG), { timedOut: true })), timeLimitMs ?? settings().minutes * 60 * 1000); };
         const r = await dreamAbout(wp, { signal: controller.signal, stopped, startClock });
         lastError = r.error ? { at: Date.now(), wp: r.wp ?? (typeof wp === "string" ? wp : null), error: r.error } : null;
         return r;

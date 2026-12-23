@@ -1446,7 +1446,13 @@ function leaveAgentOk() {
 }
 
 // The one switch between the roster (name null, optionally with the New agent card) and an agent's page.
+// Re-opening the same agent (after Save, Improve or Add principles) keeps "Add principles" open
+// with your ticks; going to another agent or the roster closes it and clears them.
 function selectAgent(name, create = false) {
+  if (name !== openAgent) {
+    $("agents-principles").open = false;
+    $("agents-principles-form").reset();
+  }
   openAgent = name;
   agentFile = null;
   agentSelection++;
@@ -1456,8 +1462,6 @@ function selectAgent(name, create = false) {
   $("agents-page").hidden = !name;
   $("agents-create").hidden = !create;
   $("agents-detail").hidden = true;
-  $("agents-principles").open = false;
-  $("agents-principles-form").reset();
   agentMessage();
   renderAgents();
 }
@@ -1899,7 +1903,7 @@ $("dreamer-setup").addEventListener("submit", async (event) => {
     const settings = result.settings ?? (result.name ? result : null);
     if (settings) dreamData = { ...dreamData, settings };
     toggleDreamerSetup(false);
-    dreamerMessage("Saved.");
+    dreamerMessage(result.notice ? `Saved. ${result.notice}` : "Saved.");
     renderDreamer();
     $("dreamer-setup-open").focus();
   } catch (err) {

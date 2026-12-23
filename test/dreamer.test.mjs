@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { git } from "../src/git.mjs";
-import { openAtlas } from "../src/atlas.mjs";
+import { openAtlas, slugify } from "../src/atlas.mjs";
 import {
   openDreamer, parseIdeas, parsePlan, parseFindings, cleanPlan, leakCheck, DREAMER_TOOLS, SAFE_TOOLS, FILE_TOOLS, WEB_TOOLS, STAGES, STAGE_TOOLS,
   PLAN_PROMPT, PLAN_FORMAT, RESEARCH_PROMPT, RESEARCH_FORMAT, WRITE_PROMPT, IDEA_FORMAT, GENERIC_KIND, CLOSED, END_STATUSES, QUERY_CHARS,
@@ -294,16 +294,39 @@ test("a model failure becomes an error and the Dreamer can dream again", async (
   assert.equal(dreamer.snapshot().lastError, null);
 });
 
-test("research that never answers is stopped at the time limit, and Stop ends a dream early", async (t) => {
+test("research that never answers ends at the time limit, recorded as failed (you didn't stop it)", async (t) => {
   const { dreamer, dir } = setup(t, { find: () => new Promise(() => {}), timeLimitMs: 50 });
   const r = await dreamer.dream();
   assert.equal(r.error, "The Dreamer took too long and was stopped.");
   assert.equal(dreamer.snapshot().running, false);
   assert.equal(dreamer.snapshot().lastError.error, r.error);
   const end = endOf(byDream(dir)[0]);
-  assert.equal(end.status, "stopped");
+  assert.equal(end.status, "failed");
   assert.equal(end.error, r.error);
+  assert.deepEqual(statuses(byDream(dir)[0]), ["started", "planned", "failed"]);
   assert.match(dreamer.stop().error, /isn't dreaming/);
+});
+
+test("research that listens to the signal and gives up at the time limit is recorded as failed, with the time limit's message", async (t) => {
+  const listens = (_p, _c, { signal }) => new Promise((_, fail) => signal.addEventListener("abort", () => fail(new Error("This operation was aborted")), { once: true }));
+  const { dreamer, dir } = setup(t, { find: listens, timeLimitMs: 50 });
+  const r = await dreamer.dream();
+  assert.equal(r.error, "The Dreamer took too long and was stopped.");
+  const end = endOf(byDream(dir)[0]);
+  assert.equal(end.status, "failed");
+  assert.equal(end.error, r.error);
+});
+
+test("Stop before the time limit is still recorded as stopped, with your Stop's message", async (t) => {
+  let seen;
+  const { dreamer, dir } = setup(t, { find: (_p, _c, { signal }) => { seen = signal; return new Promise(() => {}); }, timeLimitMs: 5000 });
+  const first = dreamer.dream();
+  await until(() => seen);
+  dreamer.stop();
+  assert.equal((await first).error, "You stopped the Dreamer.");
+  const end = endOf(byDream(dir)[0]);
+  assert.equal(end.status, "stopped");
+  assert.equal(end.error, "You stopped the Dreamer.");
 });
 
 test("Stop aborts the signal research was given and frees the Dreamer", async (t) => {
@@ -371,7 +394,8 @@ test("ideas never replace another agent's waiting page, each other, or a page wh
     ]),
   });
   atlas.propose({ scope: "busy", kind: "insights", title: "Faster builds", text: "The Lead's note.", by: "lead", why: "From the Lead" });
-  atlas.propose({ scope: "busy", kind: "insights", title: "日本語", text: "Codex's note.", by: "codex", why: "From Codex" }); // lands on busy/insights/page
+  atlas.propose({ scope: "busy", kind: "insights", title: "日本語", text: "Codex's note.", by: "codex", why: "From Codex" });
+  const codexKey = `busy/insights/${slugify("日本語")}`; // page- and a short hash of the title
   const r = await dreamer.dream();
   assert.equal(r.ideas.length, 5);
   const keys = r.ideas.map((i) => i.key);
@@ -385,12 +409,12 @@ test("ideas never replace another agent's waiting page, each other, or a page wh
   // (b) two long titles with the same first 60 characters each keep a Review page
   assert.notEqual(r.ideas[1].key, r.ideas[2].key);
   assert.match(r.ideas[2].title, /\(2\)$/);
-  // (c) titles with no plain letters both land, each under its own key, and the waiting .../page is untouched
+  // (c) titles with no plain letters both land, each under its own key, and Codex's waiting page is untouched
   assert.notEqual(r.ideas[3].key, r.ideas[4].key);
-  assert.notEqual(r.ideas[3].key, "busy/insights/page");
-  assert.notEqual(r.ideas[4].key, "busy/insights/page");
-  assert.equal(atlas.read("busy/insights/page").pendingInfo.by, "codex");
-  assert.match(atlas.read("busy/insights/page").pending, /Codex's note/);
+  assert.notEqual(r.ideas[3].key, codexKey);
+  assert.notEqual(r.ideas[4].key, codexKey);
+  assert.equal(atlas.read(codexKey).pendingInfo.by, "codex");
+  assert.match(atlas.read(codexKey).pending, /Codex's note/);
   assert.equal(atlas.snapshot().review.length, 7);
   for (const key of keys) assert.equal(atlas.read(key).pendingInfo.by, "dreamer");
   // A second dream with the same titles doesn't replace the first dream's pages either.
@@ -600,6 +624,8 @@ test("a second dream while the first is running is refused", async (t) => {
   assert.equal(dreamer.snapshot().running, false);
 });
 
+// The copies Trident kept of a settings.json it couldn't read.
+const brokenCopies = (dir) => readdirSync(dir).filter((name) => name.startsWith("settings.json.broken-")).sort();
 const DEFAULT_SETTINGS = { name: "Dreamer", job: "", focus: null, tools: ["WebSearch", "WebFetch"], maxTurns: 40, minutes: 15 };
 
 test("setSettings refuses an unknown focus, a 41-character name, and file or unknown tools", async (t) => {
@@ -634,6 +660,63 @@ test("settings keep keys they don't know, and a hand-written tool list is cut to
   assert.deepEqual(prompts.map((p) => [p.extra.stage, p.extra.tools]), [["plan", ["Read"]], ["research", ["WebFetch"]], ["write", []]]);
   assert.match(ask(prompts, "plan")[0].prompt, /You can only read files inside the project's folder/);
   assert.match(ask(prompts, "research")[0].prompt, /You can only read web pages\./);
+});
+
+test("saving over a settings.json that can't be read keeps a copy of it first, and says so", async (t) => {
+  const { dreamer, dir } = setup(t);
+  const broken = '{ "schedule": "weekly", "name": "Muse",'; // hand-edited and left half done
+  writeFileSync(join(dir, "settings.json"), broken);
+  assert.deepEqual(dreamer.settings(), DEFAULT_SETTINGS); // reading it still gives the defaults, and copies nothing
+  assert.deepEqual(brokenCopies(dir), []);
+  const r = dreamer.setSettings({ job: "Look for music tools." });
+  assert.equal(r.error, undefined);
+  assert.equal(r.settings.job, "Look for music tools.");
+  const copies = brokenCopies(dir);
+  assert.equal(copies.length, 1);
+  assert.match(copies[0], /^settings\.json\.broken-[0-9TZ-]+$/);
+  assert.equal(readFileSync(join(dir, copies[0]), "utf8"), broken); // the original, byte for byte
+  assert.equal(r.notice, `The Dreamer's settings file couldn't be read, so Trident kept a copy of it as ${copies[0]} and started a new one with your change.`);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")), { job: "Look for music tools." });
+  // The next save reads the new file: no new copy, no notice.
+  const next = dreamer.setSettings({ name: "Muse" });
+  assert.equal(next.notice, undefined);
+  assert.equal(brokenCopies(dir).length, 1);
+  // Broken again, even straight away: a second copy, and the first is never written over.
+  writeFileSync(join(dir, "settings.json"), "[1, 2]"); // reads as JSON, but isn't settings
+  assert.match(dreamer.setSettings({ name: "Muse" }).notice, /kept a copy/);
+  const both = brokenCopies(dir);
+  assert.equal(both.length, 2);
+  assert.equal(readFileSync(join(dir, copies[0]), "utf8"), broken);
+  assert.ok(both.some((name) => readFileSync(join(dir, name), "utf8") === "[1, 2]"));
+});
+
+test("a missing or empty settings.json is the normal case: saving copies nothing and has no notice", async (t) => {
+  const { dreamer, dir } = setup(t);
+  assert.equal(existsSync(join(dir, "settings.json")), false);
+  const r = dreamer.setSettings({ name: "Muse" });
+  assert.equal(r.notice, undefined);
+  writeFileSync(join(dir, "settings.json"), "");
+  assert.equal(dreamer.setSettings({ job: "Anything." }).notice, undefined);
+  assert.deepEqual(brokenCopies(dir), []);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")), { job: "Anything." });
+});
+
+test("slugify gives titles with no a-z or 0-9 their own key, and leaves every other title's key as it was", (t) => {
+  const a = slugify("音楽のアイデア");
+  const b = slugify("Ещё идея");
+  assert.match(a, /^page-[0-9a-f]{8}$/);
+  assert.match(b, /^page-[0-9a-f]{8}$/);
+  assert.notEqual(a, b);
+  assert.equal(slugify("  音楽のアイデア "), a); // spaces around the title don't change its key
+  assert.equal(slugify("Use plain words"), "use-plain-words");
+  assert.equal(slugify("  Faster builds (2) "), "faster-builds-2");
+  assert.equal(slugify("x".repeat(70)), "x".repeat(60));
+  // Two such pages in the real Atlas: both kept, neither replaces the other.
+  const { atlas } = setup(t);
+  atlas.write({ scope: "busy", kind: "insights", title: "音楽のアイデア", text: "One." });
+  atlas.write({ scope: "busy", kind: "insights", title: "Ещё идея", text: "Two." });
+  assert.match(atlas.read(`busy/insights/${a}`).text, /One\./);
+  assert.match(atlas.read(`busy/insights/${b}`).text, /Two\./);
 });
 
 test("a pinned workplace that is gone shows as no pin, without losing the saved pin", async (t) => {
@@ -895,4 +978,21 @@ test("web searches are short and never carry the project's details", () => {
   assert.equal(check("WebSearch", { query: "how do banks onboard partners" }), null);
   // The refusal never repeats the private text back.
   assert.doesNotMatch(check("WebSearch", { query: "our launch partner is contoso bank codename bluefin" }), /contoso|bluefin/i);
+});
+
+test("Grep may only list matching files, so a .env's text can't reach the plan", () => {
+  const folder = mkdtempSync(join(tmpdir(), "dreamer-grep-"));
+  try {
+    const check = dreamerToolCheck({ tools: ["Grep", "Read"], folder });
+    assert.equal(check("Grep", { pattern: "KEY" }), null);
+    assert.equal(check("Grep", { pattern: "KEY", output_mode: "files_with_matches" }), null);
+    assert.match(check("Grep", { pattern: "KEY", output_mode: "content" }) ?? "", /Read/);
+    assert.match(check("Grep", { pattern: "KEY", output_mode: "count" }) ?? "", /Read/);
+    assert.match(check("Read", { file_path: ".env" }) ?? "", /secret/);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+test("page keys for titles in other alphabets ignore upper and lower case, like English ones", () => {
+  assert.equal(slugify("Идея"), slugify("идея"));
+  assert.notEqual(slugify("Идея"), slugify("Мечта"));
 });

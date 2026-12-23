@@ -181,6 +181,72 @@ test("loadAgent takes the revision only together with the text, and a refresh ne
   assert.deepEqual(ctx.loads, ["helper"]);
 });
 
+// ---- 007's: an action on the open agent keeps "Add principles" as you left it ----
+
+// The real changeAgent, loadAgent and selectAgent together, so the reload after an action runs for real.
+function principlesPage(replies) {
+  const ticked = new Set(["privacy"]); // the boxes you ticked in "Add principles"
+  const els = {
+    "agents-editor": element("draft text"),
+    "agents-principles": { open: true },
+    "agents-principles-form": { reset() { ticked.clear(); } },
+    "agents-checks": { replaceChildren() {} },
+  };
+  for (const id of ["agents-roster", "agents-page", "agents-create", "agents-detail", "agents-name", "agents-grade", "agents-improve"]) els[id] = element();
+  const ctx = {
+    els,
+    ticked,
+    messages: [],
+    $: (id) => els[id] ?? null,
+    document: { activeElement: null },
+    confirm: () => true,
+    async post(path) {
+      const [status, body] = replies.shift() ?? [200, {}];
+      return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) };
+    },
+    el: () => ({}),
+    updateAgentButtons() {},
+    restoreAgentFocus() {},
+    renderAgents() {},
+    renderAgentWorkplaces() {},
+    agentMessage(status = "", error = "") { ctx.messages.push({ status, error }); },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(`
+    var agentBusy = false, agentStale = false, agentSelection = 0, openAgent = "helper";
+    var agentFile = { name: "helper", text: "saved text", draft: "draft text", rev: "rev-1" };
+    ${constant("lf")}
+    ${source("agentDirty")}
+    ${source("agentRequest")}
+    ${source("selectAgent")}
+    ${source("loadAgent")}
+    ${source("changeAgent")}
+  `, ctx);
+  return ctx;
+}
+
+const readBack = (name, draft) => [200, { name, text: "saved text", draft, rev: "rev-2", report: { letter: "B", score: 80, checks: [] } }];
+
+test("Save, Improve and Add principles keep Add principles open with your ticks; another agent or the roster resets it", async () => {
+  for (const [action, data] of [["save", {}], ["improve", {}], ["principles", { ids: ["privacy"] }]]) {
+    const page = principlesPage([[200, { name: "helper", rev: "rev-2" }], readBack("helper", "new draft")]);
+    await page.changeAgent(action, data);
+    assert.equal(page.els["agents-editor"].value, "new draft", `${action} read the agent again`);
+    assert.equal(page.els["agents-principles"].open, true, `${action} keeps the panel open`);
+    assert.deepEqual([...page.ticked], ["privacy"], `${action} keeps your ticks`);
+    assert.equal(page.agentBusy, false);
+    // Opening another agent starts its panel closed and empty.
+    await page.loadAgent("other");
+    assert.equal(page.els["agents-principles"].open, false, "another agent closes the panel");
+    assert.deepEqual([...page.ticked], [], "another agent clears the ticks");
+  }
+  // Back to the roster resets it too.
+  const page = principlesPage([]);
+  page.selectAgent(null);
+  assert.equal(page.els["agents-principles"].open, false);
+  assert.deepEqual([...page.ticked], []);
+});
+
 // ---- Atlas: leaving the editor with unsaved edits asks first ----
 
 function atlasPage({ editing = true } = {}) {

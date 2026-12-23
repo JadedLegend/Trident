@@ -24,14 +24,18 @@ export function cleanName(name) {
   return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(name) ? null : name;
 }
 
-// Reads one top-level frontmatter value. Handles quotes and YAML block scalars ("key: >" folds lines with spaces, "key: |" keeps newlines).
+// Reads one top-level frontmatter value. Handles quotes, YAML comments ("key: value  # note" reads as "value";
+// a "#" inside quotes stays) and block scalars ("key: >" folds lines with spaces, "key: |" keeps newlines).
 function field(text, key) {
   const header = (text.match(FRONTMATTER)?.[1] ?? "").split("\n");
   const at = header.findIndex((line) => line.startsWith(`${key}:`));
   if (at < 0) return "";
   const value = header[at].slice(key.length + 1).trim();
   const block = value.match(/^([>|])[+-]?\d*(?:\s+#.*)?$/);
-  if (!block) return value.replace(/^(["'])(.*)\1$/, "$2");
+  if (!block) {
+    const quoted = value.match(/^(["'])(.*?)\1(?:\s+#.*)?$/);
+    return quoted ? quoted[2] : value.replace(/(?:^|\s+)#.*$/, "");
+  }
   const body = [];
   for (const line of header.slice(at + 1)) {
     if (line.trim() && !/^\s/.test(line)) break;
@@ -81,7 +85,7 @@ function toolCount(text) {
   const tools = field(text, "tools").replace(/^\[|\]$/g, "");
   if (tools && tools !== "null") return tools.split(",").map((t) => t.trim()).filter(Boolean).length;
   const header = (text.match(FRONTMATTER)?.[1] ?? "").split("\n");
-  const at = header.findIndex((line) => /^tools:\s*$/.test(line));
+  const at = header.findIndex((line) => /^tools:\s*(?:\s#.*)?$/.test(line));
   if (at < 0) return 0;
   let count = 0;
   for (const line of header.slice(at + 1)) {
@@ -101,7 +105,7 @@ export function grade(text, expectedName) {
   const check = (id, label, ok, fix) => ({ id, label, ok: Boolean(ok), fix });
   const tools = field(text, "tools");
   const hasTools = (tools && tools !== "[]" && tools !== "null")
-    || /^tools:[ \t]*\n[ \t]*-\s+\S/m.test(text.match(FRONTMATTER)?.[1] ?? "");
+    || /^tools:[ \t]*(?:[ \t]#.*)?\n[ \t]*-\s+\S/m.test(text.match(FRONTMATTER)?.[1] ?? "");
   const checks = [
     check("name", "Frontmatter name", cleanName(field(text, "name")), "Add a valid lowercase name to the frontmatter."),
     check("description", "Frontmatter description", field(text, "description").length >= 20, "Add a description of at least 20 characters to the frontmatter."),
@@ -216,7 +220,8 @@ export function openAgents({ dir, emit, ask }) {
     const text = lf(readOr(file(dir, name)));
     const draft = lf(readOr(file(drafts, name)));
     if (text === null && draft === null) return { error: `There's no agent called ${name}.` };
-    return { name, text, draft, draftInfo: draft === null ? null : (Object.hasOwn(index(), name) ? index()[name] : null), report: grade(draft ?? text, name), rev: revision(draft ?? text) };
+    const entries = draft === null ? {} : index();
+    return { name, text, draft, draftInfo: Object.hasOwn(entries, name) ? entries[name] : null, report: grade(draft ?? text, name), rev: revision(draft ?? text) };
   }
 
   // The revision of what's on disk now. A missing agent has the revision of empty text.
@@ -284,7 +289,10 @@ export function openAgents({ dir, emit, ask }) {
       if (!cleanName(name)) return nameError;
       if (isStale(name, rev)) return staleError;
       const entries = index();
-      rmSync(file(drafts, name), { force: true });
+      const draft = file(drafts, name);
+      // Like every other draft change, a discarded draft is kept in .old so it can be brought back.
+      if (existsSync(draft)) keepOld(draft, `${name}-draft`);
+      rmSync(draft, { force: true });
       clearDraftInfo(name, entries);
       return { rev: currentRev(name) };
     },

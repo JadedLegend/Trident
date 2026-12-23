@@ -11,11 +11,15 @@
 // are saved straight away. It's a plain folder, so Obsidian can open it too.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, copyFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { createHash } from "node:crypto";
 
 export const KINDS = ["requirements", "goals", "decisions", "problems", "sessions", "insights"];
 
 // A page title becomes the last part of its key. Exported so others (the Dreamer) can tell which key a title will get.
-export const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "page";
+// A title with no a-z or 0-9 in it (all accents, another alphabet, emoji) gets "page-" and a short hash of the title,
+// so two such pages don't share one key.
+export const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60)
+  || `page-${createHash("sha1").update(String(t).trim().toLowerCase()).digest("hex").slice(0, 8)}`;
 
 export function openAtlas({ dir, emit }) {
   const review = join(dir, ".review");

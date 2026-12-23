@@ -335,26 +335,62 @@ test("read returns Windows line endings as plain newlines", (t) => {
   assert.equal(agents.read(name).report.letter, "A");
 });
 
-test("install refuses while a draft is waiting, and 'constructor' has no stray draft info", async (t) => {
-  const { mkdtempSync, mkdirSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { openAgents } = await import("../src/agents.mjs");
-  const dir = mkdtempSync(join(tmpdir(), "agents-guard-"));
-  const ws = mkdtempSync(join(tmpdir(), "agents-ws-"));
-  const a = openAgents({ dir, emit: () => {}, ask: async () => "" });
+test("install refuses while a draft is waiting, and 'constructor' has no stray draft info", (t) => {
+  const { root, dir, agents } = setup(t);
+  const ws = join(root, "workplace");
+  mkdirSync(ws);
   const file = "---\nname: guard\ndescription: \"A test agent that only exists for this check.\"\ntools: Read\n---\n# Guard\n";
-  a.write("guard", file); a.save("guard");
-  a.write("guard", file + "\nmore\n");
-  const r = a.install("guard", ws);
-  if (!/draft/.test(r.error ?? "")) throw new Error("expected a draft refusal, got " + JSON.stringify(r));
-  a.write("constructor", file.replace("name: guard", "name: constructor"));
-  a.save("constructor");
-  mkdirSync(join(dir, ".drafts"), { recursive: true });
-  const { writeFileSync } = await import("node:fs");
+  agents.write("guard", file);
+  agents.save("guard");
+  agents.write("guard", file + "\nmore\n");
+  assert.match(agents.install("guard", ws).error ?? "", /draft/);
+  agents.write("constructor", file.replace("name: guard", "name: constructor"));
+  agents.save("constructor");
   writeFileSync(join(dir, ".drafts", "constructor.md"), file);
-  const c = a.read("constructor");
-  if (c.draftInfo !== null) throw new Error("constructor draftInfo should be null, got " + typeof c.draftInfo);
+  assert.equal(agents.read("constructor").draftInfo, null);
+});
+
+test("Discard keeps the thrown-away draft in .old", (t) => {
+  const { agents, dir } = setup(t);
+  agents.write(name, sample);
+  agents.save(name);
+  agents.write(name, missingStop);
+  assert.deepEqual(norev(agents.discard(name)), {});
+  const old = readdirSync(join(dir, ".old")).filter((file) => file.startsWith(`${name}-draft--`));
+  assert.equal(old.length, 1);
+  assert.equal(readFileSync(join(dir, ".old", old[0]), "utf8"), missingStop);
+  // Discarding when no draft is waiting keeps nothing new.
+  assert.deepEqual(norev(agents.discard(name)), {});
+  assert.equal(readdirSync(join(dir, ".old")).length, 1);
+});
+
+test("a YAML comment after a frontmatter value is not part of the value", (t) => {
+  const commented = sample
+    .replace(/^name: .*$/m, `name: ${name}  # helper`)
+    .replace(/^model: .*$/m, "model: sonnet # cheap")
+    .replace(/^tools: .*$/m, "tools: Read, Grep # the rest later");
+  const report = grade(commented, name);
+  assert.equal(report.letter, "A");
+  assert.ok(report.checks.find(({ id }) => id === "name-matches").ok);
+  const { agents } = setup(t);
+  agents.write(name, commented);
+  const [agent] = agents.snapshot().agents;
+  assert.equal(agent.model, "sonnet");
+  assert.equal(agent.tools, 2);
+  // write() leaves a name that already matches alone, comment and all.
+  assert.match(agents.read(name).draft, /^name: music-notes-keeper {2}# helper$/m);
+  // A "#" inside quotes, or with no space before it, stays.
+  const quoted = sample.replace(/^description: .*$/m, 'description: "Tracks issue # numbers in notes." # why');
+  agents.write("quoted-keeper", quoted);
+  agents.write("hash-keeper", sample.replace(/^description: .*$/m, "description: Tracks issue#12 and more notes"));
+  const descriptions = Object.fromEntries(agents.snapshot().agents.map((agent) => [agent.name, agent.description]));
+  assert.equal(descriptions["quoted-keeper"], "Tracks issue # numbers in notes.");
+  assert.equal(descriptions["hash-keeper"], "Tracks issue#12 and more notes");
+  // A comment after "tools:" still lets the YAML list below it count.
+  const listed = sample.replace(/^tools: .*$/m, "tools: # one per line\n  - Read\n  - Grep");
+  assert.ok(grade(listed).checks.find(({ id }) => id === "tools").ok);
+  agents.write("list-keeper", listed);
+  assert.equal(agents.snapshot().agents.find((agent) => agent.name === "list-keeper").tools, 2);
 });
 
 test("the roster shows each agent's model and how many tools it lists", (t) => {

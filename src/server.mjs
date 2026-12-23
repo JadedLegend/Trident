@@ -20,6 +20,7 @@
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
 //   GET  /about                                    { app: "trident", root }: which Trident this is (for the shortcut)
+import { constants as osConstants } from "node:os";
 import { createServer } from "node:http";
 import { readFileSync, appendFileSync, mkdirSync, existsSync } from "node:fs";
 import { join, dirname, resolve, extname } from "node:path";
@@ -369,7 +370,8 @@ server.listen(PORT, "127.0.0.1", () => console.log(`Trident running at http://12
 // (SIGTERM). A dream that is running gets its end line written before Trident exits. A forced stop (taskkill /F,
 // which the Trident shortcut uses to replace a stuck copy) can't be caught; the Dreamer closes that dream's record
 // as "interrupted" the next time Trident starts.
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) {
+// Only the signals this system has: SIGBREAK exists on Windows alone.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"].filter((name) => name in osConstants.signals)) {
   process.once(signal, () => {
     try { dreamer.shutdown(); } catch (err) { console.error("Dreamer:", err?.message ?? err); }
     process.exit(0);
