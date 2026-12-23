@@ -786,8 +786,9 @@
           <label class="ds-label" for="agents-workplace">Workplace</label>
           <div class="ds-row">
             <select id="agents-workplace" class="ds-select ds-input"></select>
-            <button type="button" class="ds-btn ds-btn-outline" id="agents-install">Install into workplace</button>
+            <button type="button" class="ds-btn ds-btn-outline" id="agents-install" aria-describedby="agents-install-hint">Install into workplace</button>
           </div>
+          <p class="hint" id="agents-install-hint" hidden>Save your changes before installing.</p>
           <p class="hint">This agent is available only in Claude Code opened in the workplace folder.</p>
         </div>
       </div>
@@ -1137,7 +1138,7 @@ events.onmessage = (ev) => {
   if (e.type === "board" && e.wp) planWaiting[e.wp] = e.goal?.status === "proposed";
   if (!workplaceList.some((w) => w.id === current) && workplaceList.length) { switchTo(workplaceList[0].id); return; }
   if (e.type === "library") { library = e; renderLibrary(); return; }
-  if (e.type === "agents") { agentData = e; renderAgents(); return; }
+  if (e.type === "agents") { agentData = e; renderAgents(); refreshOpenAgent(); return; }
   if (e.type === "party") { partyData = e; queueParty(); return; }
   if (e.type === "atlas") { atlasData = e; renderAtlas(); if (view === "overview") drawOverview(); return; }
   if (e.type === "settings") { renderSettings(e.settings); return; }
@@ -1219,7 +1220,7 @@ function renderAgents() {
     labels.append(el("span", "ds-badge ds-badge-outline", agent.grade));
     if (agent.draft) labels.append(el("span", "ds-badge ds-badge-warn", "draft"));
     button.append(el("span", "", agent.name), labels);
-    button.addEventListener("click", () => loadAgent(agent.name));
+    button.addEventListener("click", () => { if (leaveAgentOk()) loadAgent(agent.name); });
     list.append(button);
   }
   $("agents-description").textContent = agentData.agents.find((agent) => agent.name === openAgent)?.description ?? "";
@@ -1237,16 +1238,44 @@ function renderAgents() {
   updateAgentButtons();
 }
 
+// Line endings are compared as LF, so a file saved with CRLF doesn't look edited.
+const lf = (text) => String(text ?? "").replace(/\r\n/g, "\n");
+
+// True when the editor holds text that isn't saved anywhere yet.
+function agentDirty() {
+  return !!agentFile && lf($("agents-editor").value) !== lf(agentFile.draft ?? agentFile.text);
+}
+
 function updateAgentButtons() {
   const editor = $("agents-editor");
-  const dirty = agentFile && editor.value !== (agentFile.draft ?? agentFile.text);
+  const dirty = agentDirty();
+  const pending = !!agentFile && (dirty || agentFile.draft !== null);
   editor.disabled = agentBusy;
   $("agents-workplace").disabled = agentBusy;
-  $("agents-save").disabled = agentBusy || !agentFile || (!dirty && agentFile.draft === null);
-  $("agents-discard").disabled = $("agents-save").disabled;
+  $("agents-save").hidden = $("agents-discard").hidden = !pending;
+  $("agents-save").disabled = $("agents-discard").disabled = agentBusy || !pending;
   $("agents-improve").disabled = $("agents-add").disabled = agentBusy;
-  $("agents-install").disabled = agentBusy || !agentFile || agentFile.text === null || !$("agents-workplace").value;
+  // Install copies the saved file, so a draft or unsaved edits must be saved first.
+  $("agents-install").disabled = agentBusy || !agentFile || agentFile.text === null || pending || !$("agents-workplace").value;
+  $("agents-install-hint").hidden = !pending;
   $("agents-cards").querySelectorAll("input").forEach((input) => { input.disabled = agentBusy; });
+}
+
+// Puts focus back where it was before an action, or on the editor when that place is gone.
+function restoreAgentFocus(id) {
+  const usable = (node) => node && !node.disabled && node.getClientRects().length > 0;
+  const now = document.activeElement;
+  if (now && now !== document.body && !$("agents-view").contains(now)) return; // the user moved on
+  const target = id ? document.getElementById(id) : null;
+  if (usable(target)) target.focus();
+  // A control inside a closed "Add principles" still has a size but can't take focus.
+  if (target && document.activeElement === target) return;
+  [$("agents-editor"), $("agents-new")].find(usable)?.focus();
+}
+
+// Leaving an agent with unsaved edits asks first; false means stay.
+function leaveAgentOk() {
+  return !agentDirty() || confirm("Discard your unsaved edits?");
 }
 
 function selectAgent(name, create = false) {
@@ -1263,30 +1292,46 @@ function selectAgent(name, create = false) {
   renderAgents();
 }
 
-async function loadAgent(name, status = "") {
-  selectAgent(name);
+// Opens an agent. With refresh, re-reads the open one in place: messages, ticked
+// principles and the caret stay, and it gives up if the user started editing or an action.
+// Returns true while this agent is still the one on screen.
+async function loadAgent(name, status = "", refresh = false) {
+  if (!refresh) selectAgent(name);
   const selection = agentSelection;
-  agentMessage("Opening agent…");
+  if (!refresh) agentMessage("Opening agent…");
   try {
     const file = await agentRequest("read", { name });
-    if (selection !== agentSelection) return;
+    if (selection !== agentSelection) return false;
+    if (file.error) throw new Error(file.error);
+    if (refresh && (agentBusy || agentDirty())) return true;
     agentFile = file;
     $("agents-name").textContent = name;
     $("agents-grade").textContent = `${file.report.letter} · ${file.report.score}/100`;
     $("agents-checks").replaceChildren(...file.report.checks.map((check) =>
       el("li", "", check.ok ? `✓ ${check.label}` : `✗ ${check.label}. ${check.fix}`)));
     $("agents-improve").hidden = file.report.letter === "A";
-    $("agents-editor").value = file.draft ?? file.text;
+    const editor = $("agents-editor");
+    const text = file.draft ?? file.text;
+    if (lf(editor.value) !== lf(text)) editor.value = text;
     $("agents-detail").hidden = false;
     renderAgentWorkplaces();
-    agentMessage(status);
+    if (!refresh) agentMessage(status);
   } catch (err) {
-    if (selection === agentSelection) agentMessage("", err.message);
+    if (selection !== agentSelection) return false;
+    if (!refresh) agentMessage("", err.message);
   }
+  return true;
+}
+
+// An "agents" event means a file may have changed: re-read the open agent unless the user is mid-edit.
+function refreshOpenAgent() {
+  if (view !== "agents" || !openAgent || !agentFile || agentBusy || agentDirty()) return;
+  if (!agentData.agents.some((agent) => agent.name === openAgent)) return;
+  loadAgent(openAgent, "", true);
 }
 
 $("agents-new").addEventListener("click", () => {
-  if (!$("agents-create").hidden) return;
+  if (!$("agents-create").hidden || !leaveAgentOk()) return;
   selectAgent(null, true);
   $("agents-direction").focus();
 });
@@ -1304,7 +1349,9 @@ $("agents-create").addEventListener("submit", async (event) => {
     direction.value = "";
     if (selection === agentSelection || !$("agents-create").hidden) await loadAgent(name);
   } catch (err) {
-    if (selection === agentSelection || !$("agents-create").hidden) agentMessage("", err.message);
+    // Still say so if the user moved to another agent while it was drafting.
+    const here = selection === agentSelection || !$("agents-create").hidden;
+    agentMessage("", here ? err.message : `Drafting your agent failed: ${err.message}`);
   } finally {
     button.disabled = direction.disabled = false;
   }
@@ -1312,14 +1359,18 @@ $("agents-create").addEventListener("submit", async (event) => {
 
 async function changeAgent(action, data = {}) {
   if (agentBusy || !agentFile) return;
+  // Install ships the saved file, so it waits until drafts and edits are saved.
+  if (action === "install" && (agentDirty() || agentFile.draft !== null)) return;
   const selection = agentSelection;
+  const focusId = document.activeElement?.id; // read before the buttons are disabled
   const { name, text, draft } = agentFile;
   const edited = $("agents-editor").value;
+  let keepFocus = false;
   agentBusy = true;
   updateAgentButtons();
   agentMessage(action === "improve" ? "Claude is improving your agent…" : "");
   try {
-    if (["save", "improve", "principles"].includes(action) && edited !== (draft ?? text)) {
+    if (["save", "improve", "principles"].includes(action) && lf(edited) !== lf(draft ?? text)) {
       await agentRequest("write", { name, text: edited, why: "Edited by you" });
     }
     let result = await agentRequest(action, { name, ...data });
@@ -1336,17 +1387,21 @@ async function changeAgent(action, data = {}) {
     } else if (action === "discard" && text === null) {
       selectAgent(null);
       agentMessage("Draft discarded.");
+      keepFocus = true;
     } else {
       const status = { save: "Saved.", discard: "Draft discarded.", improve: "Draft updated.", principles: "Principles checked." };
-      await loadAgent(name, status[action]);
+      keepFocus = await loadAgent(name, status[action]);
     }
   } catch (err) {
     if (selection === agentSelection) agentMessage("", err.message);
   } finally {
-    if (selection === agentSelection) {
+    // keepFocus covers the reloads above, which start a new selection of the same agent.
+    const stillHere = selection === agentSelection;
+    if (stillHere) {
       agentBusy = false;
       updateAgentButtons();
     }
+    if (stillHere || keepFocus) restoreAgentFocus(focusId);
   }
 }
 

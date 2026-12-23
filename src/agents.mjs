@@ -24,10 +24,25 @@ export function cleanName(name) {
   return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(name) ? null : name;
 }
 
+// Reads one top-level frontmatter value. Handles quotes and YAML block scalars ("key: >" folds lines with spaces, "key: |" keeps newlines).
 function field(text, key) {
-  const value = text.match(FRONTMATTER)?.[1].match(new RegExp(`^${key}:[ \\t]*(.*)$`, "m"))?.[1].trim() ?? "";
-  return value.replace(/^(["'])(.*)\1$/, "$2");
+  const header = (text.match(FRONTMATTER)?.[1] ?? "").split("\n");
+  const at = header.findIndex((line) => line.startsWith(`${key}:`));
+  if (at < 0) return "";
+  const value = header[at].slice(key.length + 1).trim();
+  const block = value.match(/^([>|])[+-]?\d*(?:\s+#.*)?$/);
+  if (!block) return value.replace(/^(["'])(.*)\1$/, "$2");
+  const body = [];
+  for (const line of header.slice(at + 1)) {
+    if (line.trim() && !/^\s/.test(line)) break;
+    body.push(line.trim());
+  }
+  return (block[1] === ">" ? body.filter(Boolean).join(" ") : body.join("\n")).trim();
 }
+
+// A code fence opens with 3+ backticks or tildes and closes on a bare marker of the same kind that is at least as long.
+const fenceMarker = (line) => line.match(/^( {0,3})(`{3,}|~{3,})(.*)$/);
+const closesFence = (marker, fence) => marker?.[2][0] === fence[0] && marker[2].length >= fence.length && !marker[3].trim();
 
 function sections(text) {
   const lines = text.replace(FRONTMATTER, "").split("\n");
@@ -35,16 +50,17 @@ function sections(text) {
   let section = null;
   let fence = null;
   for (const [i, line] of lines.entries()) {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    const marker = fenceMarker(line);
     if (fence) {
-      if (marker?.[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+      if (closesFence(marker, fence)) fence = null;
+      else if (section) section.lines.push(line); // code inside a fence is still section content
       continue;
     }
-    if (marker) { fence = marker[1]; continue; }
+    if (marker) { fence = marker[2]; continue; }
     if (/^#{1,2}(?:\s|$)/.test(line)) {
       if (section) section.end = i;
       const title = line.match(/^##\s+(.+?)\s*$/)?.[1];
-      section = title && !found.has(title) ? { lines: [], end: lines.length } : null;
+      section = title && !found.has(title) ? { lines: [], start: i + 1, end: lines.length } : null;
       if (section) found.set(title, section);
     } else if (section && !/^\s*#{3,}\s/.test(line)) {
       section.lines.push(line);
@@ -56,7 +72,10 @@ function sections(text) {
 const principleTitle = (line, exact) => line.match(exact ? /^- \*\*(.+)\*\* — / : /^(?:- )?\*\*(.+?)\*\*/)?.[1];
 const principleLine = ({ title, text }) => `- **${title}** — ${text}`;
 
-export function grade(text) {
+// Checks that, when they fail, mean Claude Code can't load the file (or loads it under another name).
+const LOAD_CHECKS = new Set(["name", "description", "tools", "name-matches"]);
+
+export function grade(text, expectedName) {
   text = String(text ?? "").replace(/\r\n?/g, "\n");
   const { found } = sections(text.replace(/<!--[\s\S]*?-->/g, ""));
   const content = (title) => (found.get(title)?.lines ?? []).filter((line) => /[\p{L}\p{N}]/u.test(line));
@@ -68,13 +87,19 @@ export function grade(text) {
     check("name", "Frontmatter name", cleanName(field(text, "name")), "Add a valid lowercase name to the frontmatter."),
     check("description", "Frontmatter description", field(text, "description").length >= 20, "Add a description of at least 20 characters to the frontmatter."),
     check("tools", "Tools listed", hasTools, "List the tools the agent needs in the frontmatter."),
+    ...(expectedName === undefined ? [] : [
+      check("name-matches", "Name matches the file", field(text, "name") === expectedName, `Set name: ${expectedName} in the frontmatter.`),
+    ]),
     ...SECTION_TITLES.map((title) => check(title.toLowerCase().replaceAll(" ", "-"), title, content(title).length, `Add at least one line of content under ## ${title}.`)),
     check("stop-items", "Two reasons to stop and ask", content("Stop and ask when").filter((line) => /^\s*(?:[-+*]|\d+[.)])\s+/.test(line)).length >= 2, "List at least two situations where the agent should stop and ask."),
     check("concrete-test", "Concrete test task", content("Test task").map((line) => line.trim()).join(" ").length >= 40, "Add a test task of at least 40 characters with a specific action or result."),
     check("two-principles", "Two principles", (found.get("Principles")?.lines ?? []).filter((line) => principleTitle(line, true)).length >= 2, "Add two principles as bold titles followed by an em dash and their text."),
   ];
   const score = Math.round(100 * checks.filter((item) => item.ok).length / checks.length);
-  return { score, letter: score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : score >= 60 ? "D" : "F", checks };
+  let letter = score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : score >= 60 ? "D" : "F";
+  // A file Claude Code can't load properly never shows A or B, whatever the score.
+  if (checks.some(({ id, ok }) => LOAD_CHECKS.has(id) && !ok) && "AB".includes(letter)) letter = "C";
+  return { score, letter, checks };
 }
 
 const FORMAT = `---
@@ -92,19 +117,35 @@ model: sonnet
 ## Test task
 ## Principles`;
 
+// Pulls the agent file out of Claude's reply: the reply itself if it starts with frontmatter,
+// else the first code fence (anywhere in the reply) whose content does. Falls back to the trimmed reply.
 function unwrap(answer) {
-  const text = String(answer ?? "").trim().replace(/\r\n?/g, "\n");
-  return (text.match(/^```[^\n]*\n([\s\S]*?)\n```$/)?.[1] ?? text).trim();
+  const text = String(answer ?? "").replace(/\r\n?/g, "\n").trim();
+  if (FRONTMATTER.test(text)) return text;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const open = fenceMarker(lines[i]);
+    if (!open) continue;
+    const indent = new RegExp(`^ {0,${open[1].length}}`);
+    let end = i + 1;
+    while (end < lines.length && !closesFence(fenceMarker(lines[end]), open[2])) end++;
+    const inside = lines.slice(i + 1, end).map((line) => line.replace(indent, "")).join("\n").trim();
+    if (FRONTMATTER.test(inside)) return inside;
+    i = end;
+  }
+  return text;
 }
 
+// Sets the frontmatter name line. Only call on text that has frontmatter.
 function withName(text, name) {
   const nameLine = `name: ${name}`;
-  if (!FRONTMATTER.test(text)) return `---\n${nameLine}\n---\n${text}\n`;
   return text.replace(FRONTMATTER, (_, header) => {
     const updated = /^name:.*$/m.test(header) ? header.replace(/^name:.*$/m, nameLine) : `${nameLine}\n${header}`;
     return `---\n${updated}\n---`;
-  }) + "\n";
+  });
 }
+
+const notAgentFile = { error: "Claude didn't return an agent file. Your draft is unchanged." };
 
 export function openAgents({ dir, emit, ask }) {
   const drafts = join(dir, ".drafts");
@@ -117,8 +158,17 @@ export function openAgents({ dir, emit, ask }) {
     try { return readFileSync(path, "utf8"); }
     catch (err) { if (err.code === "ENOENT") return null; throw err; }
   };
-  const index = () => JSON.parse(readOr(draftIndex) ?? "{}");
-  const saveIndex = (value) => writeFileSync(draftIndex, JSON.stringify(value, null, 2));
+  // A missing, empty, broken or wrong-shaped index.json counts as empty, like library.mjs.
+  const index = () => {
+    let value;
+    try { value = JSON.parse(readOr(draftIndex) ?? "{}"); } catch { return {}; }
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  };
+  // Write a temp file then rename it, so a crash mid-write never leaves a truncated index.json.
+  const saveIndex = (value) => {
+    writeFileSync(`${draftIndex}.tmp`, JSON.stringify(value, null, 2));
+    renameSync(`${draftIndex}.tmp`, draftIndex);
+  };
   const namesIn = (folder) => readdirSync(folder, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
     .map((entry) => cleanName(entry.name.slice(0, -3))).filter(Boolean);
@@ -129,7 +179,7 @@ export function openAgents({ dir, emit, ask }) {
     const agents = [...new Set([...saved, ...pending])].sort().map((name) => {
       const draft = pending.has(name);
       const text = (readOr(file(draft ? drafts : dir, name)) ?? "").replace(/\r\n?/g, "\n");
-      return { name, description: field(text, "description"), grade: grade(text).letter, draft, isNew: !saved.has(name) };
+      return { name, description: field(text, "description"), grade: grade(text, name).letter, draft, isNew: !saved.has(name) };
     });
     return { agents, principles: PRINCIPLES };
   }
@@ -137,16 +187,20 @@ export function openAgents({ dir, emit, ask }) {
 
   function read(name) {
     if (!cleanName(name)) return nameError;
-    const text = readOr(file(dir, name));
-    const draft = readOr(file(drafts, name));
+    const lf = (value) => value?.replace(/\r\n?/g, "\n") ?? null;
+    const text = lf(readOr(file(dir, name)));
+    const draft = lf(readOr(file(drafts, name)));
     if (text === null && draft === null) return { error: `There's no agent called ${name}.` };
-    return { name, text, draft, draftInfo: draft === null ? null : index()[name] ?? null, report: grade(draft ?? text) };
+    return { name, text, draft, draftInfo: draft === null ? null : (Object.hasOwn(index(), name) ? index()[name] : null), report: grade(draft ?? text, name) };
   }
 
   function write(name, text, by = "you", why = "") {
     if (!cleanName(name)) return nameError;
     const entries = index();
-    writeFileSync(file(drafts, name), String(text));
+    text = String(text);
+    // Saved files always carry their own name.
+    if (FRONTMATTER.test(text) && field(text, "name") !== name) text = withName(text, name);
+    writeFileSync(file(drafts, name), text);
     entries[name] = { by, why: String(why).slice(0, 300), at: Date.now() };
     saveIndex(entries);
     changed();
@@ -198,6 +252,7 @@ export function openAgents({ dir, emit, ask }) {
       try { text = unwrap(await ask(prompt)); }
       catch (err) { return { error: err?.message ?? String(err) }; }
       if (!text) return { error: "Claude returned an empty agent file." };
+      if (!FRONTMATTER.test(text)) return notAgentFile;
       const slug = direction.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
       const base = cleanName(field(text, "name")) ?? cleanName(slug) ?? "agent";
       let name = base;
@@ -205,7 +260,7 @@ export function openAgents({ dir, emit, ask }) {
         const suffix = `-${n}`;
         name = base.slice(0, 60 - suffix.length) + suffix;
       }
-      return write(name, withName(text, name), by, "Drafted from your direction");
+      return write(name, text + "\n", by, "Drafted from your direction");
     },
 
     async improve(name, by = "you") {
@@ -218,11 +273,14 @@ export function openAgents({ dir, emit, ask }) {
       try { text = unwrap(await ask(prompt)); }
       catch (err) { return { error: err?.message ?? String(err) }; }
       if (!text) return { error: "Claude returned an empty agent file." };
+      if (!FRONTMATTER.test(text)) return notAgentFile;
       const latest = read(name);
       if (latest.text !== current.text || latest.draft !== current.draft || latest.draftInfo?.at !== current.draftInfo?.at) {
         return { error: "This agent changed while Claude was writing. Open it again and retry." };
       }
-      return write(name, withName(text, name), by, "Improved from the checklist");
+      // Keep the replaced draft so a bad improve can be undone.
+      if (current.draft !== null) keepOld(file(drafts, name), `${name}-draft`);
+      return write(name, text + "\n", by, "Improved from the checklist");
     },
 
     addPrinciples(name, ids) {
@@ -233,9 +291,21 @@ export function openAgents({ dir, emit, ask }) {
       const header = text.match(FRONTMATTER)?.[0] ?? "";
       const { lines, found } = sections(text);
       const section = found.get("Principles");
-      const titles = new Set(section?.lines.map((line) => principleTitle(line, false)));
-      const additions = PRINCIPLES.filter((card) => ids.includes(card.id) && !titles.has(card.title)).map(principleLine);
-      if (!additions.length) return { name };
+      const wanted = PRINCIPLES.filter((card) => ids.includes(card.id));
+      // Same strict matcher as grade(): only "- **Title** — text" lines count as present.
+      const range = section ? lines.slice(section.start, section.end).map((line, i) => [section.start + i, line]) : [];
+      const titles = new Set(range.map(([, line]) => principleTitle(line, true)).filter(Boolean));
+      // A loose "**Title**" line for a chosen card is rewritten into the strict format instead of skipped.
+      let rewritten = false;
+      for (const [i, line] of range) {
+        const card = !principleTitle(line, true) && wanted.find(({ title }) => title === principleTitle(line, false));
+        if (!card || titles.has(card.title)) continue;
+        lines[i] = principleLine(card);
+        titles.add(card.title);
+        rewritten = true;
+      }
+      const additions = wanted.filter((card) => !titles.has(card.title)).map(principleLine);
+      if (!additions.length && !rewritten) return { name };
       if (section) {
         let end = section.end;
         while (end > 0 && !lines[end - 1].trim()) end--;
@@ -250,6 +320,7 @@ export function openAgents({ dir, emit, ask }) {
       if (!cleanName(name)) return nameError;
       const saved = file(dir, name);
       if (!existsSync(saved)) return { error: "Save the agent before installing it." };
+      if (existsSync(file(drafts, name))) return { error: "Save or discard the draft before installing, so the installed file matches what you see." };
       if (typeof folder !== "string" || !folder || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
         return { error: "Choose an existing workplace folder." };
       }

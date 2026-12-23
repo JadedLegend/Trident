@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanName, grade, openAgents, PRINCIPLES } from "../src/agents.mjs";
@@ -54,7 +54,8 @@ test("grade checks each section and gives a fix when one is missing", () => {
 });
 
 test("name checks refuse paths, spaces, uppercase, empty and Windows device names", async (t) => {
-  const { agents, root } = setup(t, () => assert.fail("Invalid names must never reach the model"));
+  let calls = 0;
+  const { agents, root } = setup(t, async () => { calls++; return sample; });
   for (const invalid of ["../x", "a/b", "Bad Name", "", "a\\b", "a\n", "a".repeat(61), "con"]) {
     assert.equal(cleanName(invalid), null);
     for (const action of [
@@ -63,6 +64,7 @@ test("name checks refuse paths, spaces, uppercase, empty and Windows device name
       agents.addPrinciples(invalid, ["checked"]), agents.install(invalid, root),
     ]) assert.match(action.error, /name/);
   }
+  assert.equal(calls, 0, "Invalid names must never reach the model");
   assert.equal(cleanName("a".repeat(60)), "a".repeat(60));
   assert.deepEqual(agents.snapshot().agents, []);
 });
@@ -165,8 +167,10 @@ test("install copies the saved file and backs it up only on confirmed overwrite"
   assert.equal(existsSync(path), false);
   agents.save(name);
   assert.match(agents.install(name, join(root, "missing")).error, /folder/);
-  agents.write(name, missingStop);
   assert.deepEqual(agents.install(name, folder), { path });
+  assert.equal(readFileSync(path, "utf8"), sample);
+  agents.write(name, missingStop);
+  assert.match(agents.install(name, folder, { overwrite: true }).error, /draft/);
   assert.equal(readFileSync(path, "utf8"), sample);
   agents.save(name);
   assert.deepEqual(agents.install(name, folder), { error: "already installed", exists: true });
@@ -176,4 +180,156 @@ test("install copies the saved file and backs it up only on confirmed overwrite"
   const backups = readdirSync(join(dir, ".old")).filter((file) => file.startsWith(`installed-${name}--`));
   assert.equal(backups.length, 1);
   assert.equal(readFileSync(join(dir, ".old", backups[0]), "utf8"), sample);
+});
+
+const named = (text, newName) => text.replace(/^name: .*$/m, `name: ${newName}`);
+
+test("a reply that isn't an agent file changes nothing, and improve keeps the replaced draft", async (t) => {
+  let reply = "Sorry, I can't write that agent.";
+  const { agents, dir } = setup(t, async () => reply);
+  const notAgent = { error: "Claude didn't return an agent file. Your draft is unchanged." };
+  assert.deepEqual(await agents.draftFromDirection("Keep my music notes tidy"), notAgent);
+  assert.deepEqual(agents.snapshot().agents, []);
+  agents.write(name, missingStop);
+  const draftBackups = () => readdirSync(join(dir, ".old")).filter((file) => file.startsWith(`${name}-draft--`));
+  reply = "Here you go:\n```\nnot an agent file\n```";
+  assert.deepEqual(await agents.improve(name), notAgent);
+  assert.equal(agents.read(name).draft, missingStop);
+  assert.equal(draftBackups().length, 0);
+  reply = sample;
+  assert.deepEqual(await agents.improve(name), { name });
+  assert.equal(agents.read(name).draft, sample);
+  assert.equal(draftBackups().length, 1);
+  assert.equal(readFileSync(join(dir, ".old", draftBackups()[0]), "utf8"), missingStop);
+});
+
+test("the agent file is found inside a fence anywhere in the reply", async (t) => {
+  const withCode = sample.replace("## Principles", "```bash\nls sessions\n```\n## Principles");
+  const replies = [
+    "Here is your agent:\n\n```markdown\n" + sample + "```\n\nLet me know if you want changes.",
+    "First run this:\n```bash\nls\n```\nThen save this:\n~~~md\n" + sample + "~~~",
+    "````markdown\n" + withCode + "````",
+  ];
+  const { agents } = setup(t, async () => replies.shift());
+  assert.deepEqual(await agents.draftFromDirection("Keep my music notes tidy"), { name });
+  assert.deepEqual(await agents.draftFromDirection("Keep my music notes tidy"), { name: `${name}-2` });
+  assert.deepEqual(await agents.draftFromDirection("Keep my music notes tidy"), { name: `${name}-3` });
+  assert.equal(agents.read(name).draft, sample);
+  assert.equal(agents.read(`${name}-2`).draft, named(sample, `${name}-2`));
+  assert.equal(agents.read(`${name}-3`).draft, named(withCode, `${name}-3`));
+  assert.equal(agents.read(`${name}-3`).report.score, 100);
+});
+
+test("an empty, broken or wrong-shaped index.json never stops read, write, save or discard", (t) => {
+  for (const broken of ["", "{bad", "null", "[]", "{\"music-notes-keeper\": "]) {
+    const { agents, dir } = setup(t);
+    const indexFile = join(dir, ".drafts", "index.json");
+    writeFileSync(indexFile, broken);
+    assert.deepEqual(agents.write(name, sample), { name });
+    writeFileSync(indexFile, broken);
+    assert.equal(agents.read(name).draft, sample);
+    assert.equal(agents.read(name).draftInfo, null);
+    assert.deepEqual(agents.save(name), { name });
+    agents.write(name, missingStop);
+    writeFileSync(indexFile, broken);
+    assert.deepEqual(agents.discard(name), {});
+    assert.equal(agents.read(name).text, sample);
+    assert.equal(agents.read(name).draft, null);
+    assert.deepEqual(JSON.parse(readFileSync(indexFile, "utf8")), {});
+    assert.equal(existsSync(`${indexFile}.tmp`), false);
+  }
+});
+
+test("the grade ties the frontmatter name to the file, and write fixes the name", (t) => {
+  const report = grade(sample, "other-name");
+  const match = report.checks.find(({ id }) => id === "name-matches");
+  assert.equal(match.ok, false);
+  assert.equal(match.fix, "Set name: other-name in the frontmatter.");
+  assert.equal(report.letter, "C");
+  assert.equal(grade(sample, name).letter, "A");
+  assert.equal(grade(sample).checks.some(({ id }) => id === "name-matches"), false);
+  const noName = sample.replace(/^name: .*\n/m, "");
+  assert.equal(grade(noName).letter, "C");
+  assert.equal(grade(noName, name).letter, "C");
+  assert.equal(grade(sample.replace(/^description: .*\n/m, "")).letter, "C");
+  assert.equal(grade(sample.replace(/^tools: .*\n/m, "")).letter, "C");
+
+  const { agents, dir } = setup(t);
+  writeFileSync(join(dir, "other-name.md"), sample);
+  assert.equal(agents.snapshot().agents[0].grade, "C");
+  assert.equal(agents.read("other-name").report.letter, "C");
+  agents.write("fixed-name", sample);
+  assert.equal(agents.read("fixed-name").draft, named(sample, "fixed-name"));
+  assert.equal(agents.read("fixed-name").report.letter, "A");
+  agents.write("no-name", noName);
+  assert.match(agents.read("no-name").draft, /^---\nname: no-name\ndescription: /);
+  assert.equal(agents.read("no-name").report.letter, "A");
+});
+
+test("adding principles rewrites a loose title line into the strict format", (t) => {
+  const { agents } = setup(t);
+  const loose = sample.replace("- **Say what you checked** — Report the notes you opened.", "**Say what you checked**");
+  assert.equal(grade(loose).checks.find(({ id }) => id === "two-principles").ok, false);
+  agents.write(name, loose);
+  assert.deepEqual(agents.addPrinciples(name, ["checked"]), { name });
+  const draft = agents.read(name).draft;
+  assert.equal(draft, sample.replace("Report the notes you opened.", PRINCIPLES[0].text));
+  assert.equal(agents.read(name).report.letter, "A");
+});
+
+test("code fences count as section content and # inside them is not a heading", () => {
+  const fenced = sample.replace(
+    "## Test task\nTag sessions/demo.md with rehearsal and add a link to it in sessions/index.md.\n",
+    "## Test task\n```bash\n# tag the demo session\ntag sessions/demo.md rehearsal && link sessions/index.md\n```\n",
+  );
+  const report = grade(fenced);
+  assert.equal(report.score, 100);
+  assert.equal(report.checks.find(({ id }) => id === "concrete-test").ok, true);
+});
+
+test("block scalar descriptions are read", (t) => {
+  const folded = sample.replace(/^description: .*$/m, "description: >\n  Keeps music notes tidy\n  when a new session is added.");
+  const literal = sample.replace(/^description: .*$/m, "description: |\n  Keeps music notes tidy.\n  Runs when a session is added.");
+  assert.equal(grade(folded).score, 100);
+  assert.equal(grade(literal).score, 100);
+  const { agents } = setup(t);
+  agents.write(name, folded);
+  agents.write("literal-keeper", literal);
+  const descriptions = Object.fromEntries(agents.snapshot().agents.map((agent) => [agent.name, agent.description]));
+  assert.equal(descriptions[name], "Keeps music notes tidy when a new session is added.");
+  assert.equal(descriptions["literal-keeper"], "Keeps music notes tidy.\nRuns when a session is added.");
+});
+
+test("read returns Windows line endings as plain newlines", (t) => {
+  const { agents, dir } = setup(t);
+  writeFileSync(join(dir, `${name}.md`), sample.replaceAll("\n", "\r\n"));
+  writeFileSync(join(dir, ".drafts", `${name}.md`), missingStop.replaceAll("\n", "\r\n"));
+  const result = agents.read(name);
+  assert.equal(result.text, sample);
+  assert.equal(result.draft, missingStop);
+  assert.deepEqual(result.report, grade(missingStop, name));
+  agents.discard(name);
+  assert.equal(agents.read(name).report.letter, "A");
+});
+
+test("install refuses while a draft is waiting, and 'constructor' has no stray draft info", async (t) => {
+  const { mkdtempSync, mkdirSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { openAgents } = await import("../src/agents.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "agents-guard-"));
+  const ws = mkdtempSync(join(tmpdir(), "agents-ws-"));
+  const a = openAgents({ dir, emit: () => {}, ask: async () => "" });
+  const file = "---\nname: guard\ndescription: \"A test agent that only exists for this check.\"\ntools: Read\n---\n# Guard\n";
+  a.write("guard", file); a.save("guard");
+  a.write("guard", file + "\nmore\n");
+  const r = a.install("guard", ws);
+  if (!/draft/.test(r.error ?? "")) throw new Error("expected a draft refusal, got " + JSON.stringify(r));
+  a.write("constructor", file.replace("name: guard", "name: constructor"));
+  a.save("constructor");
+  mkdirSync(join(dir, ".drafts"), { recursive: true });
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(join(dir, ".drafts", "constructor.md"), file);
+  const c = a.read("constructor");
+  if (c.draftInfo !== null) throw new Error("constructor draftInfo should be null, got " + typeof c.draftInfo);
 });
