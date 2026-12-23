@@ -1,5 +1,4 @@
 /* Ember design system (Better Design kit) */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Segoe+UI:wght@400;500;600;700&family=Helvetica+Neue:wght@400;500;600;700&display=swap");
 :root {
   --background: oklch(0.19 0.005 75);
   --foreground: oklch(0.96 0.005 85);

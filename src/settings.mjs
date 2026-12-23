@@ -6,7 +6,9 @@ import { LEVELS, DEFAULT_LEVEL } from "./permissions.mjs";
 // maxAgents: how many workers may be working at the same moment, per workplace.
 // models: which model each agent uses; empty means that service's default.
 // permissions: how much agents ask before acting (see permissions.mjs).
-const DEFAULTS = { maxAgents: 3, permissions: DEFAULT_LEVEL, models: { lead: "", claude: "", codex: "", openrouter: "" } };
+// background: the colour of Trident's dark ground (the accents stay the same in each).
+export const BACKGROUNDS = ["neutral", "warm", "blue", "indigo"];
+const DEFAULTS = { maxAgents: 3, permissions: DEFAULT_LEVEL, background: "neutral", models: { lead: "", claude: "", codex: "", openrouter: "" } };
 export const MODEL_AGENTS = Object.keys(DEFAULTS.models);
 
 export function openSettings({ file, emit }) {
@@ -30,6 +32,10 @@ export function openSettings({ file, emit }) {
       if ("permissions" in changes) {
         if (!LEVELS.includes(changes.permissions)) return { error: "Pick Ask first, Accept edits, Auto or Full access." };
         next.permissions = changes.permissions;
+      }
+      if ("background" in changes) {
+        if (!BACKGROUNDS.includes(changes.background)) return { error: "Pick Neutral, Warm, Blue night or Indigo." };
+        next.background = changes.background;
       }
       if (changes.models && typeof changes.models === "object") {
         for (const [agent, id] of Object.entries(changes.models)) {

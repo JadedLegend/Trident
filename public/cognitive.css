@@ -1,0 +1,345 @@
+/* ==========================================================================
+   Trident in the Cognitive Drops style.
+   Loaded after ember.css: it re-points the kit's tokens at the brand and
+   re-cuts the kit's components (square, hairline, no shadow, no glow).
+   Source: cognitive-brand-reference/brand.tokens.css (colours sampled from the
+   artwork and contrast-checked there; ratios are against the void).
+   ========================================================================== */
+
+@import url("https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=Space+Mono:wght@400;700&display=swap");
+
+:root {
+  color-scheme: dark;
+
+  /* ---- Ground and ink: Neutral, the default --------------------------------
+     The background is chosen in Settings (data-ground on <html>); the accents
+     below stay the same on every ground. Ratios against the ground. */
+  --void: #0A0A0B;          /* ground, never pure black */
+  --night: #131315;         /* one step up: cards, panels */
+  --night-raised: #1B1B1E;  /* two steps up: hover, wells */
+  --night-lit: #252529;     /* three steps up: the current item */
+  --bond: #2D2D32;          /* hairline; decoration only */
+  --paper: #EDEDF0;         /* 16.94:1 */
+  --ink-muted: #A2A1AA;     /*  7.74:1 */
+  --ink-faint: #717079;     /*  4.05:1: control edges and large text only */
+
+  /* ---- Accents: the Cognitive Drops neon, sampled from the artwork ------- */
+  --cyan: #43D9E8;          /* 11.83:1: action, focus, the current thing */
+  --azure: #5B9BEA;         /*  7.03:1 */
+  --violet: #9A7EE0;        /*  6.18:1 */
+  --magenta: #C97BB8;       /*  6.73:1 */
+  --amber: #E8A44A;         /*  9.44:1: waiting on you, caution */
+  --gold: #C9A22B;          /*  8.34:1 */
+  --ember: #F2603C;         /*  6.25:1: stop, failed, remove */
+
+  /* ---- Four type roles, never mixed ------------------------------------- */
+  --font-ritual: "Cinzel", "Trajan Pro", Georgia, serif;          /* the name, inscriptions */
+  --font-editorial: "Cormorant Garamond", Georgia, serif;         /* titles you read */
+  --font-data: "Space Mono", ui-monospace, Consolas, monospace;   /* labels, numbers, commands */
+  --font-ui: "DM Sans", system-ui, "Segoe UI", sans-serif;        /* everything you work with */
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-data);
+  --tracking-ritual: 0.22em;
+  --tracking-label: 0.16em;
+
+  /* ---- The kit's tokens, pointed at the brand --------------------------- */
+  --background: var(--void);
+  --foreground: var(--paper);
+  --card: var(--night);
+  --card-foreground: var(--paper);
+  --popover: var(--night-raised);
+  --popover-foreground: var(--paper);
+  --primary: var(--cyan);
+  --primary-foreground: var(--void);
+  --secondary: var(--night-lit);
+  --secondary-foreground: var(--paper);
+  --muted: var(--night-raised);
+  --muted-foreground: var(--ink-muted);
+  --accent: var(--night-raised);
+  --accent-foreground: var(--paper);
+  --destructive: var(--ember);
+  --destructive-foreground: var(--void);
+  --border: var(--bond);
+  --input: var(--void);
+  --ring: var(--cyan);
+  --success: var(--cyan);
+  --warning: var(--amber);
+  --info: var(--violet);
+  --pop-yellow: var(--amber);
+
+  /* Radius is 0. Every time: engraved stone, not pills. */
+  --radius: 0;
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+
+  /* No shadows and no glow: depth comes from a lighter fill and a hairline. */
+  --shadow-well: none;
+  --shadow-glass: none;
+  --shadow-popover: none;
+  --shadow-primary: none;
+  --shadow-primary-hover: none;
+  --shadow-inset: none;
+  --ag-primary-grad: none;
+
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --transition-duration-fast: 180ms;
+}
+
+/* ---- The other grounds (Settings → Background). Same steps, same contrast. ---- */
+:root[data-ground="warm"] {
+  --void: #0C0A08; --night: #161310; --night-raised: #1F1B17; --night-lit: #29241F; --bond: #332D27;
+  --paper: #F0ECE6; --ink-muted: #A9A096; --ink-faint: #78706A;
+}
+:root[data-ground="blue"] {
+  --void: #060A10; --night: #0F1620; --night-raised: #172030; --night-lit: #1F2A3D; --bond: #26334A;
+  --paper: #E8EDF5; --ink-muted: #93A0B8; --ink-faint: #66738C;
+}
+/* The brand's own indigo-black, as on the Cognitive Drops specimen. */
+:root[data-ground="indigo"] {
+  --void: #07060F; --night: #12111F; --night-raised: #1B1932; --night-lit: #24213F; --bond: #2A2745;
+  --paper: #EDEAF3; --ink-muted: #9C98B8; --ink-faint: #6B6788;
+}
+
+/* ==========================================================================
+   Page
+   ========================================================================== */
+html, body { background: var(--void); }
+.ds {
+  font-family: var(--font-ui);
+  letter-spacing: 0.01em; /* bright text on a dark ground reads tense without it */
+  -webkit-font-smoothing: antialiased;
+  scrollbar-color: var(--ink-faint) transparent;
+}
+::selection { background: color-mix(in oklab, var(--cyan) 32%, transparent); color: var(--paper); }
+.ds a:not(.ds-btn) { color: var(--cyan); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--cyan) 45%, transparent); text-underline-offset: 0.2em; }
+.ds a:not(.ds-btn):hover { text-decoration-color: var(--cyan); }
+
+/* Keyboard focus is first-class: the room is dark, a 1px ring disappears. */
+.ds :where(a, button, input, select, textarea, summary, [tabindex], label):focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+/* Inside canvas cards (which clip their edges) the ring is drawn inside. */
+.ds .cv-head:focus-visible { outline-offset: -0.125rem; }
+.ds .cv-close:focus-visible, .ds .cv-note-text:focus-visible, .ds .cv-text-text:focus-visible, .ds .cv-frame-title:focus-visible { outline-offset: -0.25rem; }
+/* Code in replies and notes uses the data face, not the browser's monospace. */
+.ds :where(code, pre, kbd, samp) { font-family: var(--font-data); }
+
+/* ==========================================================================
+   Type roles
+   ========================================================================== */
+
+/* Ritual: the name. */
+.sidebar .brand {
+  font-family: var(--font-ritual);
+  font-size: 1rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+  color: var(--paper);
+}
+
+/* Editorial: titles you read, in Cormorant. */
+.top h1, .goal-head .goal-title, .lib-note .note-title, .atlas-home h2, .ds .cv-heading,
+.ds .ds-card-title, .ds .ds-display {
+  font-family: var(--font-editorial);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.15;
+}
+.top h1 { font-size: 1.625rem; }
+.goal-head .goal-title { font-size: 1.5rem; }
+.lib-note .note-title, .atlas-home h2 { font-size: 1.75rem; }
+.ds .cv-heading { font-size: 1.25rem; }
+.ds .ds-card-title { font-size: 1.5rem; }
+
+/* Data: section captions, labels, numbers, commands. Uppercase, tracked, short. */
+.ds .ds-section-title, .ds .ds-label, .atlas-home h3, .crosstalk legend, .pc-effort legend,
+.setup .detected h3, .overview .detected h3 {
+  font-family: var(--font-data);
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.ds .ds-section-title { margin-bottom: 0.25rem; }
+.pc-bar .row strong, .task .num, .cv-zoombar .cv-zoom, .atlas-log time, .overview .ds-tab .n {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+.approval code, .cv-line.mono, .lib-note textarea, .lost code, .ds-kbd { font-family: var(--font-data); }
+.ds .pc-name { font-family: var(--font-data); font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; }
+
+/* ==========================================================================
+   Controls: square, hairline, no fill until hover
+   ========================================================================== */
+.ds .ds-btn {
+  font-family: var(--font-data);
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  min-height: 2.75rem;
+  padding: 0.6rem 1.1rem;
+  border-radius: 0;
+  border: 1px solid transparent;
+  box-shadow: none;
+  transition: background-color var(--transition-duration-fast) var(--ease-out), border-color var(--transition-duration-fast) var(--ease-out), color var(--transition-duration-fast) var(--ease-out);
+}
+.ds .ds-btn-sm { min-height: 2.25rem; padding: 0.35rem 0.75rem; }
+/* The one thing to do: lit cyan. */
+.ds .ds-btn-primary { background: color-mix(in oklab, var(--cyan) 16%, var(--void)); color: var(--paper); border-color: var(--cyan); }
+.ds .ds-btn-primary:hover { background: color-mix(in oklab, var(--cyan) 28%, var(--void)); }
+/* Everything else: a quiet cyan hairline. */
+.ds .ds-btn-outline, .ds .ds-btn-secondary { background: transparent; color: var(--paper); border-color: color-mix(in oklab, var(--cyan) 60%, var(--void)); }
+.ds .ds-btn-outline:hover, .ds .ds-btn-secondary:hover { background: color-mix(in oklab, var(--cyan) 10%, var(--void)); border-color: var(--cyan); }
+.ds .ds-btn-ghost { background: transparent; color: var(--ink-muted); }
+.ds .ds-btn-ghost:hover { background: var(--night-raised); color: var(--paper); }
+/* Remove, stop, cancel the work: ember. */
+.ds .ds-btn-destructive { background: color-mix(in oklab, var(--ember) 14%, var(--void)); color: var(--paper); border-color: var(--ember); filter: none; }
+.ds .ds-btn-destructive:hover { background: color-mix(in oklab, var(--ember) 26%, var(--void)); filter: none; }
+.ds .ds-btn[aria-pressed="true"], .ds .ds-btn[aria-pressed="true"]:hover { background: color-mix(in oklab, var(--cyan) 22%, var(--void)); color: var(--paper); border-color: var(--cyan); }
+/* Disabled buttons often carry a busy label ("Creating…"), so the words stay readable. */
+.ds .ds-btn:disabled, .ds .ds-btn[aria-disabled="true"] { opacity: 1; background: transparent; color: var(--ink-muted); border-color: var(--ink-faint); cursor: not-allowed; }
+/* A sentence on a button inside a canvas card wraps instead of running off the card. */
+.cv-log .ds-btn { white-space: normal; justify-content: flex-start; text-align: left; line-height: 1.4; }
+
+/* Fields: the edge must read (3:1), so faint ink, not the decorative hairline. */
+.ds .ds-input, .ds .ds-textarea, .ds .ds-select {
+  border-radius: 0;
+  border: 1px solid var(--ink-faint);
+  background: var(--void);
+  color: var(--paper);
+  box-shadow: none;
+  font-family: var(--font-ui);
+}
+.ds ::placeholder { color: var(--ink-muted); opacity: 1; }
+.ds .ds-input:hover, .ds .ds-textarea:hover, .ds .ds-select:hover { border-color: var(--ink-muted); }
+.ds .ds-input:focus, .ds .ds-textarea:focus, .ds .ds-select:focus { border-color: var(--cyan); box-shadow: none; outline: 2px solid var(--cyan); outline-offset: 0; }
+.ds .ds-select option { background: var(--night); color: var(--paper); }
+.ds input[type="checkbox"], .ds input[type="radio"] { accent-color: var(--cyan); }
+
+/* Cards and panels: one step lighter than the page, a hairline, no shadow. */
+.ds .ds-card, .ds .ds-alert { border-radius: 0; background: var(--night); border: 1px solid var(--bond); box-shadow: none; }
+dialog.ds-card { background: var(--night); color: var(--paper); border: 1px solid var(--bond); }
+dialog.ds-card::backdrop, .new-wp::backdrop { background: color-mix(in oklab, var(--void) 82%, transparent); }
+
+/* Tabs: square, with the current one lit. */
+.ds .ds-tabs { border-radius: 0; background: transparent; padding: 0; gap: 0; border: 1px solid var(--bond); }
+.ds .ds-tab { border-radius: 0; font-family: var(--font-data); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-muted); min-height: 2.75rem; padding: 0.4rem 0.9rem; }
+.ds .ds-tab:hover { color: var(--paper); background: var(--night-raised); }
+.ds .ds-tab.active, .ds .ds-tab[aria-selected="true"] { background: var(--night-lit); color: var(--paper); box-shadow: inset 0 -2px 0 var(--cyan); }
+
+/* Badges: a tinted ground, the colour in the text and edge. Every one also carries a word. */
+.ds .ds-badge {
+  border-radius: 0;
+  font-family: var(--font-data);
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 0.125rem 0.5rem;
+  line-height: 1.5;
+  background: var(--night-raised);
+  color: var(--ink-muted);
+  border: 1px solid var(--bond);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.talk .line .ds-badge, .msg .ds-badge { font-size: 0.75rem; }
+.ds .ds-badge-outline { background: transparent; color: var(--paper); border-color: var(--ink-faint); }
+.ds .ds-badge-primary { background: color-mix(in oklab, var(--cyan) 14%, var(--void)); color: var(--cyan); border-color: color-mix(in oklab, var(--cyan) 55%, var(--void)); }
+/* Done recedes; cyan is for what is happening now, amber for what waits on you. */
+.ds .ds-badge-safe { background: transparent; color: var(--ink-muted); border-color: var(--ink-faint); }
+.ds .ds-badge-warn { background: color-mix(in oklab, var(--amber) 12%, var(--void)); color: var(--amber); border-color: color-mix(in oklab, var(--amber) 45%, var(--void)); }
+.ds .ds-badge-danger { background: color-mix(in oklab, var(--ember) 12%, var(--void)); color: var(--ember); border-color: color-mix(in oklab, var(--ember) 50%, var(--void)); }
+.ds .ds-badge-unknown { background: color-mix(in oklab, var(--violet) 12%, var(--void)); color: var(--violet); border-color: color-mix(in oklab, var(--violet) 45%, var(--void)); }
+.ds .ds-badge-verified { background: color-mix(in oklab, var(--azure) 12%, var(--void)); color: var(--azure); border-color: color-mix(in oklab, var(--azure) 45%, var(--void)); }
+
+/* Everything the kit drew as a pill is cut square. */
+.ds .ds-switch-track, .ds .ds-switch-thumb, .ds .ds-progress, .ds .ds-progress-bar, .ds .ds-chip,
+.ds .ds-stepper, .ds .ds-stepper-btn, .ds .ds-slider, .ds .ds-slider-track, .ds .ds-slider-fill,
+.ds .ds-slider-thumb, .ds .ds-avatar, .ds .ds-kbd, .pc-track { border-radius: 0; }
+.ds .ds-switch-thumb, .ds .ds-slider-thumb { box-shadow: none; }
+.ds .ds-switch-track { background: var(--night-raised); outline: 1px solid var(--ink-faint); }
+.ds .ds-switch-track.on { background: var(--cyan); outline-color: var(--cyan); }
+
+/* ==========================================================================
+   Trident's own pieces
+   ========================================================================== */
+
+/* Sidebar */
+.sidebar { background: var(--void); border-right-color: var(--bond); }
+.wp-list .wp { border-left: 2px solid transparent; }
+.wp-list .wp:hover { background: var(--night-raised); }
+.wp-list .wp.current { background: var(--night-lit); border-left-color: var(--cyan); }
+.wp-list .wp-name { font-weight: 500; }
+
+/* Top bar and "where we are" */
+.top { border-bottom-color: var(--bond); }
+.ds .now { font-family: var(--font-ui); }
+.ds .now.waiting { color: var(--amber); font-weight: 500; }
+.ds .now.waiting::before { content: "\25CF  " / ""; } /* waiting is said in words too; the dot only marks it */
+
+/* Chat */
+.msg .who, .cv-msg .cv-who { font-family: var(--font-data); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-muted); }
+.msg p { font-size: 0.9375rem; line-height: 1.6; }
+.msg.you p { background: var(--night-raised); color: var(--paper); border: 1px solid var(--bond); }
+.msg.for-you, .cv-msg.for-you { border-left-color: var(--amber); }
+.log .msg.team-note p { border-left-color: var(--bond); }
+.talk .line.warning { background: color-mix(in oklab, var(--amber) 10%, var(--void)); color: var(--amber); border: 1px solid color-mix(in oklab, var(--amber) 40%, var(--void)); }
+.approval code { background: var(--void); border: 1px solid var(--bond); }
+.composer { border-top-color: var(--bond); }
+
+/* Party cards: plan left in cyan, memory in violet, low in amber, out in ember. No glow. */
+.pc { background: var(--night); box-shadow: none; border: 1px solid var(--bond); }
+.pc.busy { box-shadow: none; border-color: var(--cyan); }
+.pc-track { background: var(--night-raised); }
+.pc-fill.hp { background: var(--cyan); box-shadow: none; }
+.pc-fill.hp.low { background: var(--amber); box-shadow: none; }
+.pc-fill.hp.out { background: var(--ember); box-shadow: none; }
+.pc-fill.mp { background: var(--violet); box-shadow: none; }
+/* Not reported yet: stripes, never a full bar. */
+.pc-fill.unknown, .pc-fill.hp.unknown, .pc-fill.mp.unknown { background: repeating-linear-gradient(90deg, var(--ink-faint) 0 0.375rem, transparent 0.375rem 0.75rem); box-shadow: none; }
+.pc-seg { background: var(--void); border: 1px solid var(--bond); padding: 0; gap: 0; }
+.pc-seg label { border-radius: 0; font-family: var(--font-data); text-transform: uppercase; letter-spacing: 0.08em; }
+.pc-seg label:has(input:checked) { background: var(--night-lit); box-shadow: inset 0 -2px 0 var(--cyan); }
+.pc-status { background: var(--void); border: 1px solid var(--bond); }
+
+/* Setup, overview, library, atlas: wells are a hairline box, not a grey blob. */
+.setup .choice, .atlas-card { background: var(--void); border-color: var(--bond); }
+.setup .choice:hover, .atlas-card:hover { background: var(--night-raised); border-color: color-mix(in oklab, var(--cyan) 50%, var(--void)); }
+.setup .choice-name { font-weight: 500; }
+.overview .ov-panel { background: var(--night); border-color: var(--bond); }
+.setup .detected, .overview .detected, .overview .goals li, .setup .items li, .overview .items li,
+.lib-note .draft-text, .atlas-review { background: var(--void); border: 1px solid var(--bond); }
+.setup .extra { border-color: var(--bond); }
+.lib-list .item { border-left: 2px solid transparent; }
+.lib-list .item:hover { background: var(--night-raised); }
+.lib-list .item.current { background: var(--night-lit); border-left-color: var(--cyan); }
+.settings .old-row { border-bottom-color: var(--bond); }
+#perm-options label { border-radius: 0; border-left: 2px solid transparent; }
+#perm-options label:has(:checked) { background: var(--night-lit); border-left-color: var(--cyan); }
+
+/* Canvas */
+.cv-stage { background-color: var(--void); background-image: radial-gradient(circle, color-mix(in oklab, var(--paper) 12%, transparent) 1px, transparent 1.2px); }
+.cv-card { background: var(--night); border-color: var(--bond); box-shadow: none; }
+.cv-card.dragging { box-shadow: none; border-color: var(--cyan); }
+.cv-head { border-bottom-color: var(--bond); }
+.cv-title, .cv-frame-title { font-family: var(--font-data); font-size: 0.75rem; font-weight: 400; text-transform: uppercase; letter-spacing: 0.12em; }
+.cv-note .cv-body { background: color-mix(in oklab, var(--amber) 10%, var(--night)); }
+.cv-text-text { font-family: var(--font-editorial); font-size: 1.5rem; font-weight: 500; }
+.cv-card.cv-text { background: transparent; }
+.cv-frame-card, .cv-card.cv-frame { background: color-mix(in oklab, var(--night) 40%, transparent); border-color: var(--ink-faint); }
+.cv-toolbar, .cv-zoombar, .cv-confirm, .cv-status { background: var(--night); box-shadow: none; border: 1px solid var(--bond); }
+.ds .cv-menu.ds-card { background: var(--night-raised); box-shadow: none; border: 1px solid var(--bond); }
+.cv-menu-item:hover, .cv-menu-item:focus-visible { background: var(--night-lit); }
+.cv-tabbar .ds-tabs { box-shadow: none; }
+.cv-msg.you { background: var(--night-raised); border: 1px solid var(--bond); }
+.cv-body.drop { outline-color: var(--cyan); }
+
+/* The red "can't reach Trident" banner */
+.lost { background: var(--ember); color: var(--void); font-family: var(--font-ui); font-weight: 500; }
