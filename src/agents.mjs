@@ -72,6 +72,21 @@ function sections(text) {
 const principleTitle = (line, exact) => line.match(exact ? /^- \*\*(.+)\*\* — / : /^(?:- )?\*\*(.+?)\*\*/)?.[1];
 const principleLine = ({ title, text }) => `- **${title}** — ${text}`;
 
+// How many tools the frontmatter lists: "tools: Read, Grep" or "tools: [Read, Grep]" on one line, or a YAML list under "tools:".
+function toolCount(text) {
+  const tools = field(text, "tools").replace(/^\[|\]$/g, "");
+  if (tools && tools !== "null") return tools.split(",").map((t) => t.trim()).filter(Boolean).length;
+  const header = (text.match(FRONTMATTER)?.[1] ?? "").split("\n");
+  const at = header.findIndex((line) => /^tools:\s*$/.test(line));
+  if (at < 0) return 0;
+  let count = 0;
+  for (const line of header.slice(at + 1)) {
+    if (/^[ \t]*-\s+\S/.test(line)) count++;
+    else if (line.trim() && !/^\s/.test(line)) break;
+  }
+  return count;
+}
+
 // Checks that, when they fail, mean Claude Code can't load the file (or loads it under another name).
 const LOAD_CHECKS = new Set(["name", "description", "tools", "name-matches"]);
 
@@ -179,7 +194,7 @@ export function openAgents({ dir, emit, ask }) {
     const agents = [...new Set([...saved, ...pending])].sort().map((name) => {
       const draft = pending.has(name);
       const text = (readOr(file(draft ? drafts : dir, name)) ?? "").replace(/\r\n?/g, "\n");
-      return { name, description: field(text, "description"), grade: grade(text, name).letter, draft, isNew: !saved.has(name) };
+      return { name, description: field(text, "description"), model: field(text, "model") || null, tools: toolCount(text), grade: grade(text, name).letter, draft, isNew: !saved.has(name) };
     });
     return { agents, principles: PRINCIPLES };
   }
@@ -244,8 +259,12 @@ export function openAgents({ dir, emit, ask }) {
       return {};
     },
 
-    async draftFromDirection(direction, by = "you") {
+    // `name` is optional. When given it replaces the model's choice; a bad one stops here, before the model is asked.
+    async draftFromDirection(direction, by = "you", name) {
       if (typeof direction !== "string" || !direction.trim()) return { error: "Give your agent a direction first." };
+      const given = typeof name === "string" ? name.trim() : name ?? "";
+      const wanted = given === "" ? null : cleanName(given);
+      if (given !== "" && !wanted) return nameError;
       const checklist = grade("").checks.map(({ fix }) => `- ${fix}`).join("\n");
       const prompt = `Write one complete Claude Code subagent file for the direction below. Use this format, adapting its name, heading, description and tools to the job:\n\n${FORMAT}\n\nWrite it so it would score A on this checklist:\n${checklist}\n\nChoose principles that fit from these cards and copy their lines under ## Principles:\n${PRINCIPLES.map(principleLine).join("\n")}\n\nDirection:\n${direction.trim()}`;
       let text;
@@ -254,13 +273,13 @@ export function openAgents({ dir, emit, ask }) {
       if (!text) return { error: "Claude returned an empty agent file." };
       if (!FRONTMATTER.test(text)) return notAgentFile;
       const slug = direction.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-      const base = cleanName(field(text, "name")) ?? cleanName(slug) ?? "agent";
-      let name = base;
-      for (let n = 2; existsSync(file(dir, name)) || existsSync(file(drafts, name)); n++) {
+      const base = wanted ?? cleanName(field(text, "name")) ?? cleanName(slug) ?? "agent";
+      let final = base;
+      for (let n = 2; existsSync(file(dir, final)) || existsSync(file(drafts, final)); n++) {
         const suffix = `-${n}`;
-        name = base.slice(0, 60 - suffix.length) + suffix;
+        final = base.slice(0, 60 - suffix.length) + suffix;
       }
-      return write(name, text + "\n", by, "Drafted from your direction");
+      return write(final, text + "\n", by, "Drafted from your direction");
     },
 
     async improve(name, by = "you") {

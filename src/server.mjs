@@ -11,7 +11,8 @@
 //   POST /interrupt   { wp }                       stop that Lead's current turn
 //   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
-//   POST /agents/read|write|save|discard|draft|improve|principles|install|refresh   007's agent builder
+//   POST /agents/read|write|save|discard|draft|improve|principles|install|refresh   007's agent builder (draft: { direction, name? })
+//   POST /dreamer/dream|stop|settings|interests|refresh   the Dreamer, 007's research colleague (dream: { wp? }; see dreamer.mjs)
 //   POST /settings    { maxAgents?, permissions?, background?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
@@ -28,6 +29,7 @@ import { openCatalog } from "./models.mjs";
 import { openWorkplaces } from "./workplaces.mjs";
 import { openLibrary } from "./library.mjs";
 import { openAgents } from "./agents.mjs";
+import { openDreamer, dreamerSessionOptions } from "./dreamer.mjs";
 import { claudeSession } from "./claude.mjs";
 import { openAtlas } from "./atlas.mjs";
 import { openSettings } from "./settings.mjs";
@@ -70,8 +72,9 @@ const agents = openAgents({ dir: join(root, "agents"), emit, ask: async (prompt)
     instructions: "You write agent definition files. Reply with only the file.",
     model: settings.get().models?.claude || undefined,
     allowedTools: [],
-    // claudeSession spreads these options into the SDK call. An empty allow list alone leaves built-in tools available.
-    permissions: { permissionMode: "default", tools: [] },
+    // An empty allow list alone leaves built-in tools available; tools: [] gives the session none.
+    permissions: { permissionMode: "default" },
+    tools: [],
     canUseTool: async () => ({ behavior: "deny", message: "Answer without tools." }),
   });
   try {
@@ -82,6 +85,28 @@ const agents = openAgents({ dir: join(root, "agents"), emit, ask: async (prompt)
 } });
 const atlas = openAtlas({ dir: join(root, "atlas"), emit });
 const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter: getOpenrouter, library, atlas, party, settings });
+// The Dreamer. What it may use comes from one place, its `tools` setting (web search and web pages by default), and
+// dreamerSessionOptions (dreamer.mjs) checks every tool call: no tool outside that list, nothing beyond web and
+// read-only file tools ever, file reads only inside the project and away from secrets, web fetches only to public sites.
+// dream() puts what it needs about the project (README, Atlas, goals) into the prompt.
+const dreamer = openDreamer({ dir: join(root, "agents", ".dreamer"), emit, workplaces, atlas, modelOf: () => settings.get().models?.claude || null, research: async (prompt, cwd, { tools, brief, maxTurns, signal } = {}) => {
+  if (signal?.aborted) throw signal.reason;
+  const stopper = new AbortController();
+  const session = claudeSession({
+    ...dreamerSessionOptions({ tools, folder: cwd, brief, maxTurns }),
+    model: settings.get().models?.claude || undefined,
+    abortController: stopper,
+  });
+  // Stop (or the time limit) ends the Claude process, not just the conversation.
+  const stop = () => { stopper.abort(); session.close(); };
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    return await session.run(prompt);
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    session.close();
+  }
+} });
 // Plan usage for the party cards: Codex and OpenRouter at start and every ten minutes (Claude reports through its Lead).
 const refreshPlans = () => { codex.refreshUsage(); party.openrouterUsage(); };
 refreshPlans();
@@ -90,6 +115,7 @@ party.changed();
 atlas.changed();
 library.changed();
 agents.changed();
+dreamer.refresh().catch((err) => console.error("Dreamer:", err.message)); // works out which project it would dream about next, so the card isn't empty at start
 settings.announce();
 announceKeys();
 const catalog = openCatalog({ codex });
@@ -216,7 +242,7 @@ const server = createServer(async (req, res) => {
         action === "write" ? agents.write(d.name, String(d.text ?? ""), "you", d.why ?? "") :
         action === "save" ? agents.save(d.name) :
         action === "discard" ? agents.discard(d.name) :
-        action === "draft" ? await agents.draftFromDirection(d.direction) :
+        action === "draft" ? await agents.draftFromDirection(d.direction, "you", d.name) :
         action === "improve" ? await agents.improve(d.name) :
         action === "principles" ? agents.addPrinciples(d.name, d.ids) :
         action === "install" ? agents.install(d.name, workplaces.get(d.wp)?.folder, { overwrite: d.overwrite }) :
@@ -224,6 +250,19 @@ const server = createServer(async (req, res) => {
         { error: "Unknown agent action." };
       if (r.error && !r.exists) return send(400, r.error);
       res.writeHead(r.exists ? 409 : 200, { "content-type": "application/json" }).end(JSON.stringify(r));
+    } else if (req.method === "POST" && req.url.startsWith("/dreamer/")) {
+      // The Dreamer: dream now (spends plan usage), change its settings, or work out which project it would pick.
+      const d = await body(req);
+      const action = req.url.slice("/dreamer/".length);
+      const r =
+        action === "dream" ? await dreamer.dream({ wp: d.wp }) :
+        action === "stop" ? dreamer.stop() :
+        action === "settings" ? dreamer.setSettings(d) :
+        action === "interests" ? { interests: await dreamer.interests() } :
+        action === "refresh" ? await dreamer.refresh() :
+        { error: "Unknown Dreamer action." };
+      if (r.error) return send(400, r.error);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/settings") {
       const changes = await body(req);
       const before = { ...settings.get().models };

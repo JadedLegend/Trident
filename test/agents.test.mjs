@@ -89,7 +89,7 @@ test("Claude's answer becomes a draft with a unique name and no code fences", as
   assert.deepEqual(events.at(-1), {
     type: "agents",
     agents: [name, `${name}-2`].map((name) => ({
-      name, description: "Keeps music notes tidy when a new session is added.", grade: "A", draft: true, isNew: true,
+      name, description: "Keeps music notes tidy when a new session is added.", model: "sonnet", tools: 4, grade: "A", draft: true, isNew: true,
     })),
     principles: PRINCIPLES,
   });
@@ -104,6 +104,22 @@ test("drafting uses the direction for an invalid name and reports model failures
   assert.deepEqual(await agents.draftFromDirection("Music Notes!"), { name: "music-notes" });
   assert.match(agents.read("music-notes").draft, /^name: music-notes$/m);
   assert.deepEqual(await agents.draftFromDirection("Fail"), { error: "Claude is offline" });
+});
+
+test("an optional name replaces the model's, gets -2 on a clash, and a bad one never reaches the model", async (t) => {
+  let calls = 0;
+  const { agents } = setup(t, async () => { calls++; return sample; });
+  assert.deepEqual(await agents.draftFromDirection("Keep my music notes tidy", "you", " tidy-notes "), { name: "tidy-notes" });
+  assert.match(agents.read("tidy-notes").draft, /^name: tidy-notes$/m);
+  assert.deepEqual(await agents.draftFromDirection("Keep my music notes tidy", "you", "tidy-notes"), { name: "tidy-notes-2" });
+  for (const blank of [undefined, null, "", "   "]) {
+    assert.equal((await agents.draftFromDirection("Keep my music notes tidy", "you", blank)).name.startsWith(name), true);
+  }
+  calls = 0;
+  for (const invalid of ["Bad Name", "../x", "con", "a".repeat(61), 5]) {
+    assert.match((await agents.draftFromDirection("Keep my music notes tidy", "you", invalid)).error, /name/);
+  }
+  assert.equal(calls, 0, "Invalid names must never reach the model");
 });
 
 test("Save promotes the draft and archives every replaced version", (t) => {
@@ -332,4 +348,19 @@ test("install refuses while a draft is waiting, and 'constructor' has no stray d
   writeFileSync(join(dir, ".drafts", "constructor.md"), file);
   const c = a.read("constructor");
   if (c.draftInfo !== null) throw new Error("constructor draftInfo should be null, got " + typeof c.draftInfo);
+});
+
+test("the roster shows each agent's model and how many tools it lists", (t) => {
+  const { agents } = setup(t);
+  agents.write(name, sample);
+  agents.write("list-keeper", sample.replace(/^tools: .*$/m, "tools:\n  - Read\n  - Grep\n  - Edit").replace(/^model: .*\n/m, ""));
+  agents.write("bracket-keeper", sample.replace(/^tools: .*$/m, "tools: [Read, Glob]"));
+  agents.write("bare-keeper", sample.replace(/^tools: .*$/m, "tools: []"));
+  const byName = Object.fromEntries(agents.snapshot().agents.map((a) => [a.name, a]));
+  assert.equal(byName[name].model, "sonnet");
+  assert.equal(byName[name].tools, 4);
+  assert.equal(byName["list-keeper"].model, null);
+  assert.equal(byName["list-keeper"].tools, 3);
+  assert.equal(byName["bracket-keeper"].tools, 2);
+  assert.equal(byName["bare-keeper"].tools, 0);
 });

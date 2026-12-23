@@ -14,6 +14,9 @@ import { join, dirname } from "node:path";
 
 export const KINDS = ["requirements", "goals", "decisions", "problems", "sessions", "insights"];
 
+// A page title becomes the last part of its key. Exported so others (the Dreamer) can tell which key a title will get.
+export const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "page";
+
 export function openAtlas({ dir, emit }) {
   const review = join(dir, ".review");
   const old = join(dir, ".old");
@@ -24,7 +27,6 @@ export function openAtlas({ dir, emit }) {
   const readOr = (f, fallback = null) => { try { return readFileSync(f, "utf8"); } catch { return fallback; } };
   const index = () => { try { return JSON.parse(readFileSync(reviewIndex, "utf8")); } catch { return {}; } };
   const saveIndex = (i) => writeFileSync(reviewIndex, JSON.stringify(i, null, 2));
-  const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "page";
   const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 
   // A page's key is "scope/kind/name". Returns null for anything that isn't one.
@@ -134,7 +136,7 @@ export function openAtlas({ dir, emit }) {
       if (!k || !existsSync(f)) return { error: "There's nothing waiting for review there." };
       const info = index()[k.key];
       const isNew = !existsSync(fileOf(dir, k));
-      const by = { lead: "the Lead", claude: "Claude", codex: "Codex", openrouter: "OpenRouter" }[info?.by] ?? info?.by ?? "an agent";
+      const by = { lead: "the Lead", claude: "Claude", codex: "Codex", openrouter: "OpenRouter", dreamer: "the Dreamer" }[info?.by] ?? info?.by ?? "an agent";
       save(k, readFileSync(f, "utf8"), `${isNew ? "Added" : "Updated"} ${titleOf(readOr(f), k.name)} (${k.kind}), written by ${by}`);
       rmSync(f, { force: true });
       const i = index();
