@@ -160,6 +160,12 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter = 
   // ---- The overview: what a workplace is set up with, and changing it ----------------
   const entry = (id) => list.find((x) => x.id === id);
 
+  // A workplace's saved name, folder and rules, without scanning its folder (cheap enough to call often).
+  function saved(id) {
+    const w = entry(id);
+    return w ? { id: w.id, name: w.name, folder: w.folder, rules: [...(w.rules ?? [])] } : null;
+  }
+
   function info(id) {
     const w = entry(id);
     const running = live.get(id);
@@ -333,6 +339,7 @@ export function openWorkplaces({ root, dataDir, emit, gate, codex, openrouter = 
     all: () => [...live.values()],
     create,
     info,
+    saved,
     update,
     providersChanged,
     leadModelChanged,

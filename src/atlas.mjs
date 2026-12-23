@@ -24,7 +24,14 @@ export function openAtlas({ dir, emit }) {
   const reviewIndex = join(review, "index.json");
   for (const d of [dir, review, old]) mkdirSync(d, { recursive: true });
 
+  // Lists and the log are drawn even when one file can't be read, so this one forgives every error.
   const readOr = (f, fallback = null) => { try { return readFileSync(f, "utf8"); } catch { return fallback; } };
+  // For read(): null only when the file isn't there. Any other failure (locked, no permission) is thrown, so it is
+  // never taken to mean "no page" by someone deciding whether a title is free.
+  const readIfThere = (f) => {
+    try { return readFileSync(f, "utf8"); }
+    catch (err) { if (err.code === "ENOENT" || err.code === "ENOTDIR") return null; throw err; }
+  };
   const index = () => { try { return JSON.parse(readFileSync(reviewIndex, "utf8")); } catch { return {}; } };
   const saveIndex = (i) => writeFileSync(reviewIndex, JSON.stringify(i, null, 2));
   const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
@@ -110,19 +117,35 @@ export function openAtlas({ dir, emit }) {
     read(key) {
       const k = parseKey(key);
       if (!k) return { error: "That isn't an Atlas page. Keys look like global/decisions/keep-it-simple." };
-      const text = readOr(fileOf(dir, k));
-      const pending = readOr(fileOf(review, k));
-      if (text === null && pending === null) return { error: `There's no page ${k.key}.` };
+      let text, pending;
+      try {
+        text = readIfThere(fileOf(dir, k));
+        pending = readIfThere(fileOf(review, k));
+      } catch (err) {
+        // `unreadable`: the page may well be there; Trident just couldn't open it right now.
+        return { error: `Atlas couldn't open ${k.key} just now (${err.code ?? err.message}). Try again in a moment.`, unreadable: true };
+      }
+      // `missing`: checked for certain, neither the page nor a waiting change is there.
+      if (text === null && pending === null) return { error: `There's no page ${k.key}.`, missing: true };
       return { ...k, text, pending, pendingInfo: index()[k.key] ?? null };
     },
 
     // An agent's new or changed page. It waits in Review until the user accepts it.
-    propose({ scope, kind, title, text, by, why = "" }) {
+    // `onlyNew`: only make a new page. Refused (with `exists: true`) when the page or a waiting change is already
+    // there, even if a check a moment earlier said it wasn't: the Review copy is created exclusively, never replaced.
+    propose({ scope, kind, title, text, by, why = "", onlyNew = false }) {
       const k = keyFor(scope, kind, title);
       if (!k || k.error) return k ?? { error: "Give the page a title." };
       const f = fileOf(review, k);
+      const taken = { error: `There's already a page or a waiting change at ${k.key}.`, exists: true };
+      if (onlyNew && existsSync(fileOf(dir, k))) return taken;
       mkdirSync(dirname(f), { recursive: true });
-      writeFileSync(f, withTitle(title, text));
+      try {
+        writeFileSync(f, withTitle(title, text), onlyNew ? { flag: "wx" } : undefined);
+      } catch (err) {
+        if (onlyNew && err.code === "EEXIST") return taken;
+        throw err;
+      }
       const i = index();
       i[k.key] = { by, why: String(why).slice(0, 300), at: Date.now() };
       saveIndex(i);

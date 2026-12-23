@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -71,6 +71,10 @@ function sections(text) {
 
 const principleTitle = (line, exact) => line.match(exact ? /^- \*\*(.+)\*\* — / : /^(?:- )?\*\*(.+?)\*\*/)?.[1];
 const principleLine = ({ title, text }) => `- **${title}** — ${text}`;
+// Compares principle titles the way a person reads them: case and a trailing ":" or "." don't matter.
+const titleKey = (title) => title?.replace(/[\s:.]+$/, "").trim().toLowerCase() || null;
+// A line that carries on the principle above it, rather than starting a list item, heading, quote or fence.
+const continues = (line) => Boolean(line.trim()) && !/^\s*(?:[-+*]\s|\d+[.)]\s|\*\*|#|>|```|~~~)/.test(line);
 
 // How many tools the frontmatter lists: "tools: Read, Grep" or "tools: [Read, Grep]" on one line, or a YAML list under "tools:".
 function toolCount(text) {
@@ -162,6 +166,12 @@ function withName(text, name) {
 
 const notAgentFile = { error: "Claude didn't return an agent file. Your draft is unchanged." };
 
+// An agent's revision: the first 12 hex digits of the sha1 of the text you see (the draft, else the saved
+// file, else nothing), with plain newlines. A tab sends back the rev it opened; a different one means
+// someone else changed the agent since, and the change is refused instead of overwriting theirs.
+export const revision = (text) => createHash("sha1").update(String(text ?? "").replace(/\r\n?/g, "\n")).digest("hex").slice(0, 12);
+const staleError = { error: "This agent changed in another tab or by an agent. Reload it to see the newest version; your text is still in the editor.", stale: true };
+
 export function openAgents({ dir, emit, ask }) {
   const drafts = join(dir, ".drafts");
   const old = join(dir, ".old");
@@ -206,20 +216,35 @@ export function openAgents({ dir, emit, ask }) {
     const text = lf(readOr(file(dir, name)));
     const draft = lf(readOr(file(drafts, name)));
     if (text === null && draft === null) return { error: `There's no agent called ${name}.` };
-    return { name, text, draft, draftInfo: draft === null ? null : (Object.hasOwn(index(), name) ? index()[name] : null), report: grade(draft ?? text, name) };
+    return { name, text, draft, draftInfo: draft === null ? null : (Object.hasOwn(index(), name) ? index()[name] : null), report: grade(draft ?? text, name), rev: revision(draft ?? text) };
   }
 
-  function write(name, text, by = "you", why = "") {
-    if (!cleanName(name)) return nameError;
+  // The revision of what's on disk now. A missing agent has the revision of empty text.
+  const currentRev = (name) => revision(readOr(file(drafts, name)) ?? readOr(file(dir, name)) ?? "");
+  // No rev given keeps the old behaviour, for scripts. Any rev given must match.
+  const isStale = (name, rev) => rev !== undefined && rev !== null && String(rev) !== currentRev(name);
+
+  // Writes the draft without telling the page. Every change to a draft goes through here, so replacing
+  // a draft with different text always keeps a copy in .old first, whoever or whatever made the change.
+  function putDraft(name, text, by, why) {
     const entries = index();
     text = String(text);
     // Saved files always carry their own name.
     if (FRONTMATTER.test(text) && field(text, "name") !== name) text = withName(text, name);
-    writeFileSync(file(drafts, name), text);
+    const path = file(drafts, name);
+    const before = readOr(path);
+    if (before !== null && before.replace(/\r\n?/g, "\n") !== text.replace(/\r\n?/g, "\n")) keepOld(path, `${name}-draft`);
+    writeFileSync(path, text);
     entries[name] = { by, why: String(why).slice(0, 300), at: Date.now() };
     saveIndex(entries);
+  }
+
+  function write(name, text, by = "you", why = "", { rev } = {}) {
+    if (!cleanName(name)) return nameError;
+    if (isStale(name, rev)) return staleError;
+    putDraft(name, text, by, why);
     changed();
-    return { name };
+    return { name, rev: currentRev(name) };
   }
 
   function keepOld(path, name) {
@@ -239,8 +264,12 @@ export function openAgents({ dir, emit, ask }) {
     read,
     write,
 
-    save(name) {
+    // With text, writes it as the draft and saves it in one step, so no other change can land in between.
+    // Without text, saves the draft that's waiting.
+    save(name, { text, rev, by = "you", why = "Edited by you" } = {}) {
       if (!cleanName(name)) return nameError;
+      if (isStale(name, rev)) return staleError;
+      if (typeof text === "string") putDraft(name, text, by, why);
       const draft = file(drafts, name);
       if (!existsSync(draft)) return { error: "There's no draft to save." };
       const entries = index();
@@ -248,15 +277,16 @@ export function openAgents({ dir, emit, ask }) {
       if (existsSync(saved)) keepOld(saved, name);
       renameSync(draft, saved);
       clearDraftInfo(name, entries);
-      return { name };
+      return { name, rev: currentRev(name) };
     },
 
-    discard(name) {
+    discard(name, { rev } = {}) {
       if (!cleanName(name)) return nameError;
+      if (isStale(name, rev)) return staleError;
       const entries = index();
       rmSync(file(drafts, name), { force: true });
       clearDraftInfo(name, entries);
-      return {};
+      return { rev: currentRev(name) };
     },
 
     // `name` is optional. When given it replaces the model's choice; a bad one stops here, before the model is asked.
@@ -282,11 +312,13 @@ export function openAgents({ dir, emit, ask }) {
       return write(final, text + "\n", by, "Drafted from your direction");
     },
 
-    async improve(name, by = "you") {
+    async improve(name, by = "you", { rev } = {}) {
       const current = read(name);
       if (current.error) return current;
+      // Checked before Claude is asked, so a stale tab never spends a call.
+      if (isStale(name, rev)) return staleError;
       const fixes = current.report.checks.filter(({ ok }) => !ok).map(({ fix }) => `- ${fix}`);
-      if (!fixes.length) return { name };
+      if (!fixes.length) return { name, rev: current.rev };
       const prompt = `Improve this Claude Code subagent file. Keep its name and job. Return the whole file.\n\n${fixes.join("\n")}\n\nUse this line format for every principle.\n- **Title** — text\n\nFile:\n${current.draft ?? current.text}`;
       let text;
       try { text = unwrap(await ask(prompt)); }
@@ -297,14 +329,14 @@ export function openAgents({ dir, emit, ask }) {
       if (latest.text !== current.text || latest.draft !== current.draft || latest.draftInfo?.at !== current.draftInfo?.at) {
         return { error: "This agent changed while Claude was writing. Open it again and retry." };
       }
-      // Keep the replaced draft so a bad improve can be undone.
-      if (current.draft !== null) keepOld(file(drafts, name), `${name}-draft`);
+      // write() keeps the replaced draft in .old, so a bad improve can be undone.
       return write(name, text + "\n", by, "Improved from the checklist");
     },
 
-    addPrinciples(name, ids) {
+    addPrinciples(name, ids, { rev } = {}) {
       const current = read(name);
       if (current.error) return current;
+      if (isStale(name, rev)) return staleError;
       if (!Array.isArray(ids)) return { error: "Choose principles to add." };
       const text = (current.draft ?? current.text).replace(/\r\n?/g, "\n");
       const header = text.match(FRONTMATTER)?.[0] ?? "";
@@ -313,26 +345,45 @@ export function openAgents({ dir, emit, ask }) {
       const wanted = PRINCIPLES.filter((card) => ids.includes(card.id));
       // Same strict matcher as grade(): only "- **Title** — text" lines count as present.
       const range = section ? lines.slice(section.start, section.end).map((line, i) => [section.start + i, line]) : [];
-      const titles = new Set(range.map(([, line]) => principleTitle(line, true)).filter(Boolean));
-      // A loose "**Title**" line for a chosen card is rewritten into the strict format instead of skipped.
+      const titles = new Set(range.map(([, line]) => titleKey(principleTitle(line, true))).filter(Boolean));
+      // A loose line for a chosen card ("**Title**: text", "- **Title** - text", no bullet) only gets its
+      // format fixed to "- **Title** — text". The person's own title and wording stay; the card's text is
+      // used only when nothing follows the title. Lines inside code fences are left alone.
       let rewritten = false;
-      for (const [i, line] of range) {
-        const card = !principleTitle(line, true) && wanted.find(({ title }) => title === principleTitle(line, false));
-        if (!card || titles.has(card.title)) continue;
-        lines[i] = principleLine(card);
-        titles.add(card.title);
+      let fence = null;
+      for (let k = 0; k < range.length; k++) {
+        const [i, line] = range[k];
+        const marker = fenceMarker(line);
+        if (fence) { if (closesFence(marker, fence)) fence = null; continue; }
+        if (marker) { fence = marker[2]; continue; }
+        if (principleTitle(line, true)) continue;
+        const loose = line.match(/^(?:- )?\*\*(.+?)\*\*(.*)$/);
+        const card = loose && wanted.find(({ title }) => titleKey(title) === titleKey(loose[1]));
+        if (!card || titles.has(titleKey(card.title))) continue;
+        const title = loose[1].replace(/[\s:]+$/, "").trim();
+        let text = loose[2].replace(/^[\s:\-–—]+/, "").trim();
+        // "**Title**" alone with its wording on the lines below: the first of them joins the title line,
+        // the rest stay underneath as part of the same list item.
+        if (!text && range[k + 1] && continues(range[k + 1][1])) {
+          text = range[k + 1][1].trim();
+          lines[range[k + 1][0]] = null;
+          for (let n = k + 2; range[n] && continues(range[n][1]); n++) lines[range[n][0]] = `  ${range[n][1].trim()}`;
+        }
+        lines[i] = principleLine({ title, text: text || card.text });
+        titles.add(titleKey(card.title));
         rewritten = true;
       }
-      const additions = wanted.filter((card) => !titles.has(card.title)).map(principleLine);
-      if (!additions.length && !rewritten) return { name };
+      const additions = wanted.filter((card) => !titles.has(titleKey(card.title))).map(principleLine);
+      if (!additions.length && !rewritten) return { name, rev: current.rev };
       if (section) {
         let end = section.end;
-        while (end > 0 && !lines[end - 1].trim()) end--;
+        while (end > 0 && !(lines[end - 1] ?? "").trim()) end--;
         lines.splice(end, 0, ...additions);
       } else {
         lines.push("", "## Principles", ...additions);
       }
-      return write(name, header + lines.join("\n").trimEnd() + "\n", "you", "Added principles");
+      // write() keeps the replaced draft in .old before this rewrite lands.
+      return write(name, header + lines.filter((line) => line !== null).join("\n").trimEnd() + "\n", "you", "Added principles");
     },
 
     install(name, folder, { overwrite = false } = {}) {

@@ -18,7 +18,9 @@ export const contextTokens = (u) => (u ? (u.input_tokens ?? 0) + (u.cache_read_i
 // `tools`: the built-in tools the session has at all ([] means none); left out, it has Claude Code's usual set.
 // `hooks`: SDK hooks, such as a PreToolUse check that sees every tool call, even ones that need no approval.
 // `maxTurns` caps how many steps one answer may take; `abortController` stops the session from outside.
-export function claudeSession({ cwd, instructions, allowedTools, disallowedTools, canUseTool, onToolUse, model, env, mcpServers = {}, effort, onMemory, onRateLimit, permissions = { permissionMode: "default" }, tools, hooks, maxTurns, abortController }) {
+// `ownPrompt`: use `instructions` as the whole system prompt instead of adding them to Claude Code's own. Claude Code's
+// prompt tells the model the working folder and its git status (branch, recent commits); this one tells it nothing.
+export function claudeSession({ cwd, instructions, allowedTools, disallowedTools, canUseTool, onToolUse, model, env, mcpServers = {}, effort, onMemory, onRateLimit, permissions = { permissionMode: "default" }, tools, hooks, maxTurns, abortController, ownPrompt = false }) {
   const inbox = [];
   let wake = null;
   let waiting = null; // the run() currently waiting for a reply
@@ -48,7 +50,7 @@ export function claudeSession({ cwd, instructions, allowedTools, disallowedTools
       ...(hooks && { hooks }),
       ...(maxTurns && { maxTurns }),
       ...(abortController && { abortController }),
-      systemPrompt: { type: "preset", preset: "claude_code", append: instructions },
+      systemPrompt: ownPrompt ? instructions : { type: "preset", preset: "claude_code", append: instructions },
       canUseTool,
       ...(model && { model }),
       ...(effort && { effort }),

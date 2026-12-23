@@ -12,8 +12,10 @@
 //   POST /interrupt   { wp }                       stop that Lead's current turn
 //   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
-//   POST /agents/read|write|save|discard|draft|improve|principles|install|refresh   007's agent builder (draft: { direction, name? })
+//   POST /agents/read|write|save|discard|draft|improve|principles|install|refresh   007's agent builder (draft: { direction, name? };
+//        write/save/discard/improve/principles take the rev from read, and answer 409 when the agent changed meanwhile)
 //   POST /dreamer/dream|stop|settings|interests|refresh   the Dreamer, 007's research colleague (dream: { wp? }; see dreamer.mjs)
+//   Closing Trident (Ctrl+C, closing its window, a polite stop) first writes down a dream that is running.
 //   POST /settings    { maxAgents?, permissions?, background?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
@@ -86,15 +88,17 @@ const agents = openAgents({ dir: join(root, "agents"), emit, ask: async (prompt)
 } });
 const atlas = openAtlas({ dir: join(root, "atlas"), emit });
 const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter: getOpenrouter, library, atlas, party, settings });
-// The Dreamer. What it may use comes from one place, its `tools` setting (web search and web pages by default), and
-// dreamerSessionOptions (dreamer.mjs) checks every tool call: no tool outside that list, nothing beyond web and
-// read-only file tools ever, file reads only inside the project and away from secrets, web fetches only to public sites.
-// dream() puts what it needs about the project (README, Atlas, goals) into the prompt.
-const dreamer = openDreamer({ dir: join(root, "agents", ".dreamer"), emit, workplaces, atlas, modelOf: () => settings.get().models?.claude || null, research: async (prompt, cwd, { tools, brief, maxTurns, signal } = {}) => {
+// The Dreamer. A dream is three Claude sessions (plan, research, write; see dreamer.mjs), and this runs one of them.
+// The web and the project's private details are never in the same session: research gets web tools and only the
+// checked questions, plan and write get the project details and no web. What each stage may use comes from one place,
+// the Dreamer's `tools` setting cut to that stage's share, and dreamerSessionOptions checks every tool call: no tool
+// outside that list, nothing beyond web and read-only file tools ever, file reads only inside the project and away
+// from secrets, web searches and fetches only to public sites and without the project's details (`keepOut`) in them.
+const dreamer = openDreamer({ dir: join(root, "agents", ".dreamer"), emit, workplaces, atlas, modelOf: () => settings.get().models?.claude || null, research: async (prompt, cwd, { stage, tools, keepOut, maxTurns, signal } = {}) => {
   if (signal?.aborted) throw signal.reason;
   const stopper = new AbortController();
   const session = claudeSession({
-    ...dreamerSessionOptions({ tools, folder: cwd, brief, maxTurns }),
+    ...dreamerSessionOptions({ stage, tools, folder: cwd, keepOut, maxTurns }),
     model: settings.get().models?.claude || undefined,
     abortController: stopper,
   });
@@ -206,8 +210,10 @@ const server = createServer(async (req, res) => {
       if (r.error) return send(400, r.error);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/workplaces/remove") {
-      const r = workplaces.remove((await body(req)).wp);
+      const { wp } = await body(req);
+      const r = workplaces.remove(wp);
       if (r.error) return send(400, r.error);
+      dreamer.workplaceRemoved(wp); // a dream about it stops, and nothing more goes to its Atlas
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/goal/cancel") {
       const r = workplaces.cancelGoal((await body(req)).wp);
@@ -245,17 +251,19 @@ const server = createServer(async (req, res) => {
       const action = req.url.slice("/agents/".length);
       const r =
         action === "read" ? agents.read(d.name) :
-        action === "write" ? agents.write(d.name, String(d.text ?? ""), "you", d.why ?? "") :
-        action === "save" ? agents.save(d.name) :
-        action === "discard" ? agents.discard(d.name) :
+        // rev is the revision the tab opened; a stale one changes nothing and answers 409 { stale: true }.
+        action === "write" ? agents.write(d.name, String(d.text ?? ""), "you", d.why ?? "", { rev: d.rev }) :
+        // With text, save writes and saves in one step. Without it, it saves the waiting draft.
+        action === "save" ? agents.save(d.name, { text: typeof d.text === "string" ? d.text : undefined, rev: d.rev, why: d.why ?? "Edited by you" }) :
+        action === "discard" ? agents.discard(d.name, { rev: d.rev }) :
         action === "draft" ? await agents.draftFromDirection(d.direction, "you", d.name) :
-        action === "improve" ? await agents.improve(d.name) :
-        action === "principles" ? agents.addPrinciples(d.name, d.ids) :
+        action === "improve" ? await agents.improve(d.name, "you", { rev: d.rev }) :
+        action === "principles" ? agents.addPrinciples(d.name, d.ids, { rev: d.rev }) :
         action === "install" ? agents.install(d.name, workplaces.get(d.wp)?.folder, { overwrite: d.overwrite }) :
         action === "refresh" ? (agents.changed(), {}) :
         { error: "Unknown agent action." };
-      if (r.error && !r.exists) return send(400, r.error);
-      res.writeHead(r.exists ? 409 : 200, { "content-type": "application/json" }).end(JSON.stringify(r));
+      if (r.error && !r.exists && !r.stale) return send(400, r.error);
+      res.writeHead(r.exists || r.stale ? 409 : 200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url.startsWith("/dreamer/")) {
       // The Dreamer: dream now (spends plan usage), change its settings, or work out which project it would pick.
       const d = await body(req);
@@ -356,3 +364,14 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(PORT, "127.0.0.1", () => console.log(`Trident running at http://127.0.0.1:${server.address().port}`));
+
+// Closing Trident: Ctrl+C (SIGINT), closing its window (SIGHUP on Windows), Ctrl+Break (SIGBREAK) or a polite stop
+// (SIGTERM). A dream that is running gets its end line written before Trident exits. A forced stop (taskkill /F,
+// which the Trident shortcut uses to replace a stuck copy) can't be caught; the Dreamer closes that dream's record
+// as "interrupted" the next time Trident starts.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) {
+  process.once(signal, () => {
+    try { dreamer.shutdown(); } catch (err) { console.error("Dreamer:", err?.message ?? err); }
+    process.exit(0);
+  });
+}
