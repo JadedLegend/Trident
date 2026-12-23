@@ -389,6 +389,8 @@
   .lib-note textarea { min-height: 20rem; font-family: var(--font-mono, monospace); font-size: 0.875rem; line-height: 1.5; }
   .lib-note .ds-row { flex-wrap: wrap; gap: 0.5rem; }
   .lib-note .error { margin: 0; color: var(--destructive); }
+  #agents-direction { min-height: 6rem; }
+  #agents-list .item { overflow-wrap: anywhere; }
   .new-note { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.75rem; align-items: end; }
   .settings { flex: 1; display: grid; align-content: start; gap: 2rem; padding: 1.5rem; overflow-y: auto; max-width: 44rem; }
   .settings section { display: grid; gap: 0.75rem; }
@@ -452,6 +454,7 @@
   <div id="wp-list" class="wp-list"></div>
   <button type="button" class="ds-btn ds-btn-outline" id="new-wp-open">New workplace</button>
   <div class="views wp-list">
+   <button type="button" class="wp" id="open-agents"><span class="wp-name">007's</span><span class="wp-team">Agents you build</span></button>
    <button type="button" class="wp" id="open-atlas"><span class="wp-name">Atlas</span><span class="wp-team" id="atlas-sub">What each project has learned</span></button>
    <button type="button" class="wp" id="open-library"><span class="wp-name">Library</span><span class="wp-team" id="library-sub">Skills and notes for every agent</span></button>
    <button type="button" class="wp" id="open-settings"><span class="wp-name">Settings</span></button>
@@ -740,6 +743,57 @@
       <div id="atlas-groups"></div>
     </nav>
     <article class="lib-note" id="atlas-main" aria-live="polite"></article>
+  </div>
+ </section>
+
+ <section class="pageview" id="agents-view" aria-labelledby="agents-title" hidden>
+  <header class="top"><h1 id="agents-title">007's</h1></header>
+  <div class="lib">
+    <nav class="lib-list" aria-label="Agents">
+      <button type="button" class="ds-btn ds-btn-outline" id="agents-new">New agent</button>
+      <div class="group" id="agents-list"></div>
+    </nav>
+    <article class="lib-note">
+      <p class="empty" id="agents-empty">Choose an agent or start a new one.</p>
+      <form class="draft-card ds-card" id="agents-create" hidden>
+        <h2 class="note-title">New agent</h2>
+        <div class="ds-field">
+          <label class="ds-label" for="agents-direction">Point the general direction</label>
+          <textarea class="ds-input ds-textarea" id="agents-direction" placeholder="An agent that keeps my music notes tidy and tags new ones" required></textarea>
+        </div>
+        <div class="ds-row"><button type="submit" class="ds-btn ds-btn-primary" id="agents-draft">Draft it</button></div>
+      </form>
+      <div class="ds-field" id="agents-detail" hidden>
+        <h2 class="note-title" id="agents-name"></h2>
+        <p class="note-path" id="agents-description"></p>
+        <h3 class="note-title" id="agents-grade"></h3>
+        <ul id="agents-checks"></ul>
+        <label class="ds-label" for="agents-editor">Agent file (Markdown)</label>
+        <textarea class="ds-input ds-textarea" id="agents-editor"></textarea>
+        <div class="ds-row">
+          <button type="button" class="ds-btn ds-btn-outline" id="agents-improve">Improve to A</button>
+          <button type="button" class="ds-btn ds-btn-primary" id="agents-save">Save</button>
+          <button type="button" class="ds-btn ds-btn-ghost" id="agents-discard">Discard draft</button>
+        </div>
+        <details id="agents-principles">
+          <summary>Add principles</summary>
+          <form class="draft-card ds-card" id="agents-principles-form">
+            <div class="ds-field" id="agents-cards"></div>
+            <div class="ds-row"><button type="submit" class="ds-btn ds-btn-outline" id="agents-add">Add selected</button></div>
+          </form>
+        </details>
+        <div class="ds-field">
+          <label class="ds-label" for="agents-workplace">Workplace</label>
+          <div class="ds-row">
+            <select id="agents-workplace" class="ds-select ds-input"></select>
+            <button type="button" class="ds-btn ds-btn-outline" id="agents-install">Install into workplace</button>
+          </div>
+          <p class="hint">This agent is available only in Claude Code opened in the workplace folder.</p>
+        </div>
+      </div>
+      <p class="hint" id="agents-status" role="status" hidden></p>
+      <p class="error" id="agents-error" role="alert" hidden></p>
+    </article>
   </div>
  </section>
 
@@ -1077,12 +1131,13 @@ events.onmessage = (ev) => {
   if (seen.has(key)) return;
   seen.add(key);
   allEvents.push(e);
-  if (e.type === "workplaces") { workplaceList = e.list; queueParty(); drawCrosstalk(); }
+  if (e.type === "workplaces") { workplaceList = e.list; queueParty(); drawCrosstalk(); renderAgentWorkplaces(); }
   if (e.type === "approval") openApprovals.set(e.id, e.wp);
   if (e.type === "approval-closed") openApprovals.delete(e.id);
   if (e.type === "board" && e.wp) planWaiting[e.wp] = e.goal?.status === "proposed";
   if (!workplaceList.some((w) => w.id === current) && workplaceList.length) { switchTo(workplaceList[0].id); return; }
   if (e.type === "library") { library = e; renderLibrary(); return; }
+  if (e.type === "agents") { agentData = e; renderAgents(); return; }
   if (e.type === "party") { partyData = e; queueParty(); return; }
   if (e.type === "atlas") { atlasData = e; renderAtlas(); if (view === "overview") drawOverview(); return; }
   if (e.type === "settings") { renderSettings(e.settings); return; }
@@ -1098,24 +1153,213 @@ function showView(v) {
   document.querySelector(".workarea").hidden = v !== "workplace";
   $("overview-view").hidden = v !== "overview";
   $("library-view").hidden = v !== "library";
+  $("agents-view").hidden = v !== "agents";
   $("atlas-view").hidden = v !== "atlas";
   $("canvas-view").hidden = v !== "canvas";
   $("open-atlas").classList.toggle("current", v === "atlas");
   $("open-atlas").setAttribute("aria-current", v === "atlas" ? "page" : "false");
   $("settings-view").hidden = v !== "settings";
   $("open-library").classList.toggle("current", v === "library");
+  $("open-agents").classList.toggle("current", v === "agents");
   $("open-settings").classList.toggle("current", v === "settings");
   $("open-library").setAttribute("aria-current", v === "library" ? "page" : "false");
+  $("open-agents").setAttribute("aria-current", v === "agents" ? "page" : "false");
   $("open-settings").setAttribute("aria-current", v === "settings" ? "page" : "false");
   renderSidebar();
   if (v === "library") { renderLibrary(); post("/library/refresh"); } // notes may have changed outside Trident (Obsidian, Joplin)
+  if (v === "agents") { renderAgents(); post("/agents/refresh").catch(() => agentMessage("", "Couldn't refresh agents.")); }
   if (v === "settings") { post("/library/refresh"); loadModels(); }
   if (v === "overview") loadOverview();
   if (v === "canvas") canvasOpen();
   if (v === "atlas") { renderAtlas(); post("/atlas/refresh"); } // pages may have been changed outside Trident
 }
 $("open-library").addEventListener("click", () => showView("library"));
+$("open-agents").addEventListener("click", () => showView("agents"));
 $("open-settings").addEventListener("click", () => showView("settings"));
+
+// ---- 007's ----
+let agentData = { agents: [], principles: [] };
+let openAgent = null;
+let agentFile = null;
+let agentSelection = 0;
+let agentBusy = false;
+
+function agentMessage(status = "", error = "") {
+  $("agents-status").textContent = status;
+  $("agents-status").hidden = !status;
+  $("agents-error").textContent = error;
+  $("agents-error").hidden = !error;
+}
+
+async function agentRequest(action, data) {
+  const response = await post(`/agents/${action}`, data);
+  if (response.status === 409 || response.ok) return response.json();
+  throw new Error(await response.text() || "Something went wrong. Try again.");
+}
+
+function renderAgentWorkplaces() {
+  const select = $("agents-workplace");
+  const selected = select.value || current;
+  select.replaceChildren(...workplaceList.map((w) => new Option(w.name, w.id)));
+  if (workplaceList.some((w) => w.id === selected)) select.value = selected;
+  updateAgentButtons();
+}
+
+function renderAgents() {
+  if (view !== "agents") return;
+  const list = $("agents-list");
+  list.replaceChildren();
+  if (!agentData.agents.length) list.append(el("p", "empty", "No agents yet."));
+  for (const agent of agentData.agents) {
+    const selected = agent.name === openAgent;
+    const button = el("button", "item" + (selected ? " current" : ""));
+    button.type = "button";
+    button.setAttribute("aria-current", selected ? "true" : "false");
+    const labels = el("span", "ds-row");
+    labels.append(el("span", "ds-badge ds-badge-outline", agent.grade));
+    if (agent.draft) labels.append(el("span", "ds-badge ds-badge-warn", "draft"));
+    button.append(el("span", "", agent.name), labels);
+    button.addEventListener("click", () => loadAgent(agent.name));
+    list.append(button);
+  }
+  $("agents-description").textContent = agentData.agents.find((agent) => agent.name === openAgent)?.description ?? "";
+  const cards = $("agents-cards");
+  const selected = new Set([...cards.querySelectorAll(":checked")].map((input) => input.value));
+  cards.replaceChildren(...agentData.principles.map((card) => {
+    const label = el("label", "ds-row");
+    const input = el("input");
+    input.type = "checkbox";
+    input.value = card.id;
+    input.checked = selected.has(card.id);
+    label.append(input, el("span", "", `${card.title} — ${card.text}`));
+    return label;
+  }));
+  updateAgentButtons();
+}
+
+function updateAgentButtons() {
+  const editor = $("agents-editor");
+  const dirty = agentFile && editor.value !== (agentFile.draft ?? agentFile.text);
+  editor.disabled = agentBusy;
+  $("agents-workplace").disabled = agentBusy;
+  $("agents-save").disabled = agentBusy || !agentFile || (!dirty && agentFile.draft === null);
+  $("agents-discard").disabled = $("agents-save").disabled;
+  $("agents-improve").disabled = $("agents-add").disabled = agentBusy;
+  $("agents-install").disabled = agentBusy || !agentFile || agentFile.text === null || !$("agents-workplace").value;
+  $("agents-cards").querySelectorAll("input").forEach((input) => { input.disabled = agentBusy; });
+}
+
+function selectAgent(name, create = false) {
+  openAgent = name;
+  agentFile = null;
+  agentSelection++;
+  agentBusy = false;
+  $("agents-empty").hidden = !!name || create;
+  $("agents-create").hidden = !create;
+  $("agents-detail").hidden = true;
+  $("agents-principles").open = false;
+  $("agents-principles-form").reset();
+  agentMessage();
+  renderAgents();
+}
+
+async function loadAgent(name, status = "") {
+  selectAgent(name);
+  const selection = agentSelection;
+  agentMessage("Opening agent…");
+  try {
+    const file = await agentRequest("read", { name });
+    if (selection !== agentSelection) return;
+    agentFile = file;
+    $("agents-name").textContent = name;
+    $("agents-grade").textContent = `${file.report.letter} · ${file.report.score}/100`;
+    $("agents-checks").replaceChildren(...file.report.checks.map((check) =>
+      el("li", "", check.ok ? `✓ ${check.label}` : `✗ ${check.label}. ${check.fix}`)));
+    $("agents-improve").hidden = file.report.letter === "A";
+    $("agents-editor").value = file.draft ?? file.text;
+    $("agents-detail").hidden = false;
+    renderAgentWorkplaces();
+    agentMessage(status);
+  } catch (err) {
+    if (selection === agentSelection) agentMessage("", err.message);
+  }
+}
+
+$("agents-new").addEventListener("click", () => {
+  if (!$("agents-create").hidden) return;
+  selectAgent(null, true);
+  $("agents-direction").focus();
+});
+
+$("agents-create").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("agents-draft");
+  if (button.disabled) return;
+  const direction = $("agents-direction");
+  const selection = agentSelection;
+  button.disabled = direction.disabled = true;
+  agentMessage("Writing your agent — this usually takes under 2 minutes.");
+  try {
+    const { name } = await agentRequest("draft", { direction: direction.value });
+    direction.value = "";
+    if (selection === agentSelection || !$("agents-create").hidden) await loadAgent(name);
+  } catch (err) {
+    if (selection === agentSelection || !$("agents-create").hidden) agentMessage("", err.message);
+  } finally {
+    button.disabled = direction.disabled = false;
+  }
+});
+
+async function changeAgent(action, data = {}) {
+  if (agentBusy || !agentFile) return;
+  const selection = agentSelection;
+  const { name, text, draft } = agentFile;
+  const edited = $("agents-editor").value;
+  agentBusy = true;
+  updateAgentButtons();
+  agentMessage(action === "improve" ? "Claude is improving your agent…" : "");
+  try {
+    if (["save", "improve", "principles"].includes(action) && edited !== (draft ?? text)) {
+      await agentRequest("write", { name, text: edited, why: "Edited by you" });
+    }
+    let result = await agentRequest(action, { name, ...data });
+    if (selection !== agentSelection) return;
+    if (action === "install") {
+      if (result.exists) {
+        if (!confirm("Replace the agent already installed in this workplace? The old copy will be kept.")) return;
+        result = await agentRequest("install", { name, ...data, overwrite: true });
+      }
+      if (selection === agentSelection) {
+        if (result.error) throw new Error(result.error);
+        agentMessage(`Installed at ${result.path}`);
+      }
+    } else if (action === "discard" && text === null) {
+      selectAgent(null);
+      agentMessage("Draft discarded.");
+    } else {
+      const status = { save: "Saved.", discard: "Draft discarded.", improve: "Draft updated.", principles: "Principles checked." };
+      await loadAgent(name, status[action]);
+    }
+  } catch (err) {
+    if (selection === agentSelection) agentMessage("", err.message);
+  } finally {
+    if (selection === agentSelection) {
+      agentBusy = false;
+      updateAgentButtons();
+    }
+  }
+}
+
+$("agents-editor").addEventListener("input", updateAgentButtons);
+for (const action of ["save", "discard", "improve"]) {
+  $(`agents-${action}`).addEventListener("click", () => changeAgent(action));
+}
+$("agents-principles-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const ids = [...$("agents-cards").querySelectorAll(":checked")].map((input) => input.value);
+  if (ids.length) changeAgent("principles", { ids });
+});
+$("agents-install").addEventListener("click", () => changeAgent("install", { wp: $("agents-workplace").value }));
 
 // ---- Library ----
 let library = { sections: [], notes: [], drafts: [], old: [] };

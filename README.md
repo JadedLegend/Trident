@@ -27,6 +27,7 @@ It runs as a small local web page at `http://127.0.0.1:4317`, visible only on yo
   - Keep several canvases per workplace as tabs; each remembers its own layout.
 - **Ask several.** Put one question to several models and see their answers side by side.
 - **The Library.** A shared shelf of plain-text notes and skills, sorted into sections (frontend, backend, music, ideas, research), plus a guide every model reads when it starts. Agents can change any note, but only as a draft: you press Save, and the old version is kept.
+- **007's.** Give Claude a direction and get an agent draft with a grade and a checklist. Edit it, add principles, and save it before installing it for Claude Code in a workplace.
 - **Permissions.** In **Settings**, pick how much agents ask before they act:
   - **Ask first:** review commands and changes that need approval. Saved rules and workers' own copies still apply.
   - **Accept edits:** Claude accepts routine project edits automatically. Codex can edit its workspace and still asks about untrusted commands, as in Ask first.

@@ -11,6 +11,7 @@
 //   POST /interrupt   { wp }                       stop that Lead's current turn
 //   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
+//   POST /agents/read|write|save|discard|draft|improve|principles|install|refresh   007's agent builder
 //   POST /settings    { maxAgents?, permissions?, background?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
@@ -26,6 +27,8 @@ import { openRouterConfig, saveKey, removeKey } from "./openrouter.mjs";
 import { openCatalog } from "./models.mjs";
 import { openWorkplaces } from "./workplaces.mjs";
 import { openLibrary } from "./library.mjs";
+import { openAgents } from "./agents.mjs";
+import { claudeSession } from "./claude.mjs";
 import { openAtlas } from "./atlas.mjs";
 import { openSettings } from "./settings.mjs";
 import { scanFolder, cloneRepo, pickFolder } from "./project-setup.mjs";
@@ -61,6 +64,22 @@ const announceKeys = () => emit({ type: "keys", openrouter: openrouter ? { set: 
 const party = openParty({ emit, openrouter: getOpenrouter });
 const codex = startCodex({ emit, onRateLimits: (r) => party.codexUsage(r) });
 const library = openLibrary({ dir: join(root, "library"), emit });
+const agents = openAgents({ dir: join(root, "agents"), emit, ask: async (prompt) => {
+  const session = claudeSession({
+    cwd: root,
+    instructions: "You write agent definition files. Reply with only the file.",
+    model: settings.get().models?.claude || undefined,
+    allowedTools: [],
+    // claudeSession spreads these options into the SDK call. An empty allow list alone leaves built-in tools available.
+    permissions: { permissionMode: "default", tools: [] },
+    canUseTool: async () => ({ behavior: "deny", message: "Answer without tools." }),
+  });
+  try {
+    return await session.run(prompt);
+  } finally {
+    session.close();
+  }
+} });
 const atlas = openAtlas({ dir: join(root, "atlas"), emit });
 const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter: getOpenrouter, library, atlas, party, settings });
 // Plan usage for the party cards: Codex and OpenRouter at start and every ten minutes (Claude reports through its Lead).
@@ -70,6 +89,7 @@ setInterval(refreshPlans, 10 * 60 * 1000).unref();
 party.changed();
 atlas.changed();
 library.changed();
+agents.changed();
 settings.announce();
 announceKeys();
 const catalog = openCatalog({ codex });
@@ -188,6 +208,22 @@ const server = createServer(async (req, res) => {
         { error: "Unknown Library action." };
       if (r.error) return send(400, r.error);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
+    } else if (req.method === "POST" && req.url.startsWith("/agents/")) {
+      const d = await body(req);
+      const action = req.url.slice("/agents/".length);
+      const r =
+        action === "read" ? agents.read(d.name) :
+        action === "write" ? agents.write(d.name, String(d.text ?? ""), "you", d.why ?? "") :
+        action === "save" ? agents.save(d.name) :
+        action === "discard" ? agents.discard(d.name) :
+        action === "draft" ? await agents.draftFromDirection(d.direction) :
+        action === "improve" ? await agents.improve(d.name) :
+        action === "principles" ? agents.addPrinciples(d.name, d.ids) :
+        action === "install" ? agents.install(d.name, workplaces.get(d.wp)?.folder, { overwrite: d.overwrite }) :
+        action === "refresh" ? (agents.changed(), {}) :
+        { error: "Unknown agent action." };
+      if (r.error && !r.exists) return send(400, r.error);
+      res.writeHead(r.exists ? 409 : 200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/settings") {
       const changes = await body(req);
       const before = { ...settings.get().models };
