@@ -214,7 +214,9 @@ const server = createServer(async (req, res) => {
       const { wp } = await body(req);
       const r = workplaces.remove(wp);
       if (r.error) return send(400, r.error);
-      dreamer.workplaceRemoved(wp); // a dream about it stops, and nothing more goes to its Atlas
+      // A dream about it stops, and nothing more goes to its Atlas. The workplace is already gone, so a problem
+      // here is logged rather than reported as a failed removal.
+      try { dreamer.workplaceRemoved(wp); } catch (err) { console.error("Dreamer:", err?.message ?? err); }
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/goal/cancel") {
       const r = workplaces.cancelGoal((await body(req)).wp);
