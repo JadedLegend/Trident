@@ -11,7 +11,7 @@
 //   POST /interrupt   { wp }                       stop that Lead's current turn
 //   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
-//   POST /settings    { maxAgents?, permissions?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
+//   POST /settings    { maxAgents?, permissions?, background?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
 //   GET  /about                                    { app: "trident", root }: which Trident this is (for the shortcut)
@@ -110,8 +110,8 @@ const server = createServer(async (req, res) => {
         { error: "Unknown canvas action." };
       if (r.error) return send(400, r.error);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
-    } else if (req.method === "GET" && req.url === "/ember.css") {
-      res.writeHead(200, { "content-type": "text/css; charset=utf-8" }).end(readFileSync(join(root, "public", "ember.css")));
+    } else if (req.method === "GET" && (req.url === "/ember.css" || req.url === "/cognitive.css")) {
+      res.writeHead(200, { "content-type": "text/css; charset=utf-8" }).end(readFileSync(join(root, "public", req.url.slice(1))));
     } else if (req.method === "GET" && req.url === "/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);

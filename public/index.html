@@ -4,12 +4,14 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Trident</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23d65c2a'/%3E%3Ctext x='32' y='47' font-size='42' font-family='Segoe UI,Arial,sans-serif' font-weight='700' text-anchor='middle' fill='white'%3E%CE%A8%3C/text%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230A0A0B'/%3E%3Crect x='2' y='2' width='60' height='60' fill='none' stroke='%232D2D32' stroke-width='2'/%3E%3Ctext x='32' y='47' font-size='42' font-family='Georgia,serif' text-anchor='middle' fill='%2343D9E8'%3E%CE%A8%3C/text%3E%3C/svg%3E" />
+<!-- The background chosen in Settings, set before the page draws so it never flashes another colour. -->
+<script>try { document.documentElement.dataset.ground = localStorage.getItem("trident-ground") || "neutral"; } catch {}</script>
 <link rel="stylesheet" href="/ember.css" />
 <style>
   /* Host isolation (from the Ember kit) */
   .ds{color:var(--foreground,oklch(0.2 0 0));background:var(--background,oklch(1 0 0))}
-  .ds :where(h1,h2,h3,h4,h5,h6,p,strong,label,legend,li,dt,dd,small):not(.ds-supporting):not(.ds-card-desc):not(.ds-muted){color:inherit!important}
+  .ds :where(h1,h2,h3,h4,h5,h6,p,strong,label,legend,li,dt,dd,small):not(.ds-supporting):not(.ds-card-desc):not(.ds-muted):not(.error):not(.bad):not(.fail):not(.warning):not(.ds-section-title):not(.ds-label){color:inherit!important}
 
   /* Layout only */
   html, body { margin: 0; height: 100%; background: var(--background); }
@@ -438,6 +440,8 @@
     #perm-options input { width: 1em; height: 1em; flex: none; margin: 0; }
     #perm-options strong { display: block; }
 </style>
+<!-- After the page's own rules, so the brand wins ties. -->
+<link rel="stylesheet" href="/cognitive.css" />
 </head>
 <body>
 <p class="lost" id="lost" role="alert" hidden>Trident has stopped, or can't be reached. Start it again with the Trident shortcut (or <code>npm start</code>); this page reconnects by itself. If it stopped on its own, the reason is in <code>data\server-errors.log</code>.</p>
@@ -805,6 +809,17 @@
       </div>
       <p class="saved" id="set-agents-saved" role="status"></p>
     </section>
+    <section aria-labelledby="set-bg-title">
+      <h2 class="ds-section-title" id="set-bg-title">Background</h2>
+      <p class="hint">The colours of buttons and labels stay the same.</p>
+      <div class="ds-field">
+        <label class="ds-label" for="set-background">Background colour</label>
+        <select class="ds-select ds-input" id="set-background">
+          <option value="neutral">Neutral</option><option value="warm">Warm</option><option value="blue">Blue night</option><option value="indigo">Indigo</option>
+        </select>
+      </div>
+      <p class="saved" id="set-background-saved" role="status"></p>
+    </section>
     <section aria-labelledby="set-old-title">
       <h2 class="ds-section-title" id="set-old-title">Old versions</h2>
       <p class="hint">Each time you save a Library note, the version it replaced is kept here. Bring one back, or delete the ones you don't need.</p>
@@ -871,7 +886,7 @@ const STATES = {
   starting: ["Lead: starting", "ds-badge-unknown"],
   ready: ["Lead: ready", "ds-badge-safe"],
   idle: ["Lead: ready", "ds-badge-safe"],
-  working: ["Lead: working", "ds-badge-warn"],
+  working: ["Lead: working", "ds-badge-primary"],
   stopped: ["Lead: stopped", "ds-badge-danger"],
 };
 let leadState = "idle";
@@ -883,7 +898,7 @@ function setWorker(agent, state, task) {
   if (!b) return;
   b.hidden = false; // OpenRouter only appears once its key is set
   const [label, cls] =
-    state === "working" ? [`working on task ${task}`, "ds-badge-warn"] :
+    state === "working" ? [`working on task ${task}`, "ds-badge-primary"] :
     state === "checking" ? [`checking task ${task}`, "ds-badge-primary"] :
     state === "unavailable" ? ["out of usage", "ds-badge-danger"] : ["free", "ds-badge-outline"];
   b.textContent = `${NAMES[agent]}: ${label}`;
@@ -1271,6 +1286,7 @@ function renderSettings(s) {
   currentSettings = s;
   $("set-agents").value = String(s.maxAgents);
   $("set-perm").elements.permissions.value = s.permissions ?? "auto";
+  showBackground(s.background ?? "neutral");
   renderModels();
 }
 
@@ -1417,6 +1433,19 @@ $("set-agents").addEventListener("change", async (ev) => {
   $("set-agents-saved").textContent = res?.ok ? `Saved. Up to ${ev.target.value} at once, starting with the next task.` : res ? await res.text() : "Couldn't reach Trident. Nothing changed.";
   if (!res?.ok && currentSettings.maxAgents != null) ev.target.value = String(currentSettings.maxAgents);
 });
+// The background: shown on the page, and remembered in this browser so the next load starts with it.
+function showBackground(ground) {
+  document.documentElement.dataset.ground = ground;
+  $("set-background").value = ground;
+  try { localStorage.setItem("trident-ground", ground); } catch {}
+}
+$("set-background").addEventListener("change", async (ev) => {
+  const background = ev.target.value;
+  const res = await post("/settings", { background }).catch(() => null);
+  $("set-background-saved").textContent = res?.ok ? "Saved." : res ? await res.text() : "Couldn't reach Trident. Nothing changed.";
+  if (res?.ok) { currentSettings.background = background; showBackground(background); }
+  else ev.target.value = currentSettings.background ?? "neutral";
+});
 
 function renderOldVersions() {
   const list = $("old-list");
@@ -1532,7 +1561,7 @@ function fillCompare({ id, model, state, text, seconds, cost }) {
 // ---- Board ----
 const TASK_BADGE = {
   todo: ["To do", "ds-badge-outline"],
-  working: ["Working", "ds-badge-warn"],
+  working: ["Working", "ds-badge-primary"],
   review: ["In review", "ds-badge-primary"],
   blocked: ["Blocked", "ds-badge-danger"],
   done: ["Done", "ds-badge-safe"],
@@ -2332,7 +2361,7 @@ function renderParty() {
     const head = el("div", "pc-head");
     const [label, cls] = agent === "lead"
       ? (STATES[w.state] ?? [w.state, "ds-badge-unknown"]).map((x, i) => (i === 0 ? String(x).replace(/^Lead: /, "") : x))
-      : w.state === "working" ? [`task ${w.task}`, "ds-badge-warn"]
+      : w.state === "working" ? [`task ${w.task}`, "ds-badge-primary"]
       : w.state === "checking" ? [`checking ${w.task}`, "ds-badge-primary"]
       : w.state === "unavailable" ? ["out of usage", "ds-badge-danger"] : ["free", "ds-badge-outline"];
     head.append(el("h2", "pc-name", NAMES[agent]), el("span", "ds-badge " + cls, label));

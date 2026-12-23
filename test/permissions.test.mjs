@@ -24,6 +24,20 @@ test("four permission choices survive restart and preserve checker limits", () =
   }
 });
 
+test("the background choice survives restart and refuses unknown colours", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "trident-bg-")), "settings.json");
+  const load = () => openSettings({ file, emit: () => {} });
+  assert.equal(load().get().background, "neutral");
+  for (const background of ["warm", "blue", "indigo", "neutral"]) {
+    assert.ok(!load().set({ background }).error);
+    assert.equal(load().get().background, background);
+  }
+  const s = load();
+  assert.ok(s.set({ background: "pink", maxAgents: 5 }).error);
+  assert.equal(load().get().background, "neutral"); // all or nothing: nothing changed
+  assert.equal(load().get().maxAgents, 3);
+});
+
 const allowed = (rules, command, tool = "PowerShell") => covered(rules, tool, { command });
 
 test("remember each npm script, keep quoted paths exact and separate CR commands", () => {
