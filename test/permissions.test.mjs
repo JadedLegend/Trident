@@ -36,6 +36,9 @@ test("the background choice survives restart and refuses unknown colours", () =>
   assert.ok(s.set({ background: "pink", maxAgents: 5 }).error);
   assert.equal(load().get().background, "neutral"); // all or nothing: nothing changed
   assert.equal(load().get().maxAgents, 3);
+  writeFileSync(file, JSON.stringify({ background: "purple", maxAgents: 4 }));
+  assert.equal(load().get().background, "neutral"); // an unknown saved colour isn't passed on
+  assert.equal(load().get().maxAgents, 4);
 });
 
 const allowed = (rules, command, tool = "PowerShell") => covered(rules, tool, { command });
