@@ -180,7 +180,8 @@ export function openAtlas({ dir, emit }) {
   // `follow`: whether an old key may be followed to where its page moved. A move is only ever one step (a name
   // ending in a dash to the same name without it), so the page it leads to is read with follow off: even a
   // .moved.json edited by hand into a loop can't make read() go round in circles.
-  function read(key, { follow = true } = {}) {
+  // The public read(key) is readPage(key, true); the follow switch stays inside Atlas.
+  function readPage(key, follow) {
     const k = parseKey(key);
     if (!k) return { error: "That isn't an Atlas page. Keys look like global/decisions/keep-it-simple." };
     let text, pending;
@@ -196,7 +197,7 @@ export function openAtlas({ dir, emit }) {
       // Only a page really moved from this key is followed. The answer carries the page's current key.
       const to = follow ? movedPages()[k.key] : null;
       if (to && to !== k.key && parseKey(to)) {
-        const moved = read(to, { follow: false });
+        const moved = readPage(to, false);
         if (!moved.missing) return moved;
       }
       // `missing`: checked for certain, neither the page nor a waiting change is there.
@@ -204,6 +205,8 @@ export function openAtlas({ dir, emit }) {
     }
     return { ...k, text, pending, pendingInfo: index()[k.key] ?? null };
   }
+
+  const read = (key) => readPage(key, true);
 
   return {
     snapshot,

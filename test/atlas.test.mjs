@@ -115,3 +115,11 @@ test("a .moved.json that loops back on itself doesn't send read() round in circl
   assert.equal(r.missing, true);
   assert.match(r.error, new RegExp(OLD));
 });
+
+test("read takes one argument, and anything extra (even null) is ignored", (t) => {
+  const dir = folder(t);
+  const atlas = openAtlas({ dir, emit: () => {} });
+  atlas.write({ scope: "global", kind: "decisions", title: "Keep it simple", text: "Yes." });
+  assert.match(atlas.read("global/decisions/keep-it-simple", null).text, /Yes\./);
+  assert.match(atlas.read("global/decisions/keep-it-simple", { follow: false }).text, /Yes\./);
+});
