@@ -348,3 +348,25 @@ test("every way to change Atlas's mode or page goes through the guarded switches
   assert.match(html, /\$\("atlas-new"\)\.addEventListener\("click", \(\) => leaveAtlasOk\(\) && drawAtlasEditor\(/);
   assert.match(html, /\$\("atlas-scope"\)\.addEventListener\("change", \(ev\) => \{\r?\n\s+if \(!leaveAtlasOk\(\)\) \{ ev\.target\.value = atlasState\.scope; return; \}/);
 });
+
+test("opening an Atlas page by an old key that has moved shows it under its new key", async () => {
+  const ctx = {
+    atlasState: { mode: "page", page: "wp1/insights/long-name-", scope: "wp1" },
+    renders: 0,
+    renderAtlas() { ctx.renders++; },
+    $: () => ({ replaceChildren() {} }),
+    async post(path, data) {
+      ctx.asked = data.key;
+      return { ok: true, json: async () => ({ key: "wp1/insights/long-name", scope: "wp1", kind: "insights", name: "long-name", text: "# Long\n", pending: null }) };
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(`${source("atlasAfter")}\n${source("drawAtlasPage")}`, ctx);
+  await ctx.drawAtlasPage("wp1/insights/long-name-");
+  assert.equal(ctx.asked, "wp1/insights/long-name-");
+  assert.deepEqual([ctx.atlasState.mode, ctx.atlasState.page, ctx.renders], ["page", "wp1/insights/long-name", 1]);
+  // While you are editing, it doesn't take you anywhere.
+  ctx.atlasState = { mode: "edit", page: "wp1/insights/long-name-", scope: "wp1" };
+  await ctx.drawAtlasPage("wp1/insights/long-name-");
+  assert.equal(ctx.atlasState.mode, "edit");
+});

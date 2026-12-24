@@ -17,9 +17,12 @@ export const KINDS = ["requirements", "goals", "decisions", "problems", "session
 
 // A page title becomes the last part of its key. Exported so others (the Dreamer) can tell which key a title will get.
 // A title with no a-z or 0-9 in it (all accents, another alphabet, emoji) gets "page-" and a short hash of the title,
-// so two such pages don't share one key.
-export const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60)
+// so two such pages don't share one key. Keys stop at 60 characters and never end in a dash, even when the cut
+// lands just after one.
+export const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).replace(/-+$/, "")
   || `page-${createHash("sha1").update(String(t).trim().toLowerCase()).digest("hex").slice(0, 8)}`;
+// A key with the dash at its end taken off. Older Trident could leave one there (see tidyDashNames).
+const withoutEndDash = (key) => String(key ?? "").replace(/-+$/, "");
 
 export function openAtlas({ dir, emit }) {
   const review = join(dir, ".review");
@@ -84,6 +87,40 @@ export function openAtlas({ dir, emit }) {
     return out.sort((a, b) => b.updated - a.updated);
   }
 
+  // Older Trident cut a long title at 60 characters even when that left a dash at the end of its key. Such a page
+  // moves once to the same name without the dash, with any change waiting for it in Review, unless that name is
+  // already taken (then it stays where it is). read() still finds a moved page by its old key, so links to it work.
+  function tidyDashNames() {
+    const keys = new Set([...pagesIn(dir), ...pagesIn(review)].map((p) => p.key).filter((key) => key.endsWith("-")));
+    for (const key of keys) {
+      const from = parseKey(key);
+      const to = parseKey(withoutEndDash(key));
+      if (!from || !to) continue;
+      if (existsSync(fileOf(dir, to)) || existsSync(fileOf(review, to))) continue;
+      const done = [];
+      try {
+        for (const base of [review, dir]) {
+          if (!existsSync(fileOf(base, from))) continue;
+          renameSync(fileOf(base, from), fileOf(base, to));
+          done.push(base);
+        }
+      } catch (err) {
+        // Put back whatever moved, so a page and its waiting change never end up under different names.
+        for (const base of done) { try { renameSync(fileOf(base, to), fileOf(base, from)); } catch {} }
+        console.error(`Atlas: couldn't rename ${key} (${err.code ?? err.message}); it keeps its old name`);
+        continue;
+      }
+      const i = index();
+      if (i[from.key]) {
+        i[to.key] = i[from.key];
+        delete i[from.key];
+        saveIndex(i);
+      }
+      log(from.scope, `Renamed ${from.key} to ${to.key} (page names no longer end in a dash)`);
+    }
+  }
+  tidyDashNames();
+
   // Everything the screen needs (page text is fetched when a page is opened).
   function snapshot() {
     const i = index();
@@ -108,30 +145,39 @@ export function openAtlas({ dir, emit }) {
   }
   const withTitle = (title, text) => (/^#\s+/.test(String(text).trim()) ? String(text).trim() : `# ${String(title).trim()}\n\n${String(text).trim()}`) + "\n";
 
+  function read(key) {
+    const k = parseKey(key);
+    if (!k) return { error: "That isn't an Atlas page. Keys look like global/decisions/keep-it-simple." };
+    let text, pending;
+    try {
+      text = readIfThere(fileOf(dir, k));
+      pending = readIfThere(fileOf(review, k));
+    } catch (err) {
+      // `unreadable`: the page may well be there; Trident just couldn't open it right now.
+      return { error: `Atlas couldn't open ${k.key} just now (${err.code ?? err.message}). Try again in a moment.`, unreadable: true };
+    }
+    if (text === null && pending === null) {
+      // An old key that ended in a dash: the page may have moved to the name without it (tidyDashNames).
+      // The answer carries the page's current key.
+      if (k.name.endsWith("-") && parseKey(withoutEndDash(k.key))) {
+        const moved = read(withoutEndDash(k.key));
+        if (!moved.missing) return moved;
+      }
+      // `missing`: checked for certain, neither the page nor a waiting change is there.
+      return { error: `There's no page ${k.key}.`, missing: true };
+    }
+    return { ...k, text, pending, pendingInfo: index()[k.key] ?? null };
+  }
+
   return {
     snapshot,
     changed,
+    read,
 
     // For agents: the pages of their own workplace and Global, as one line each.
     list(scopes) {
       const pages = pagesIn(dir).filter((p) => scopes.includes(p.scope));
       return pages.map((p) => `${p.key} — ${p.title}`).join("\n");
-    },
-
-    read(key) {
-      const k = parseKey(key);
-      if (!k) return { error: "That isn't an Atlas page. Keys look like global/decisions/keep-it-simple." };
-      let text, pending;
-      try {
-        text = readIfThere(fileOf(dir, k));
-        pending = readIfThere(fileOf(review, k));
-      } catch (err) {
-        // `unreadable`: the page may well be there; Trident just couldn't open it right now.
-        return { error: `Atlas couldn't open ${k.key} just now (${err.code ?? err.message}). Try again in a moment.`, unreadable: true };
-      }
-      // `missing`: checked for certain, neither the page nor a waiting change is there.
-      if (text === null && pending === null) return { error: `There's no page ${k.key}.`, missing: true };
-      return { ...k, text, pending, pendingInfo: index()[k.key] ?? null };
     },
 
     // An agent's new or changed page. It waits in Review until the user accepts it.
