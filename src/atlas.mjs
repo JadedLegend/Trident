@@ -88,35 +88,67 @@ export function openAtlas({ dir, emit }) {
   }
 
   // Older Trident cut a long title at 60 characters even when that left a dash at the end of its key. Such a page
-  // moves once to the same name without the dash, with any change waiting for it in Review, unless that name is
-  // already taken (then it stays where it is). read() still finds a moved page by its old key, so links to it work.
+  // moves to the same name without the dash, with any change waiting for it in Review, unless that name is already
+  // taken (then it stays where it is). Each move is written down in .moved.json before anything is renamed, so:
+  //  - a move that stopped half way (one file renamed, the other not) is finished the next time Atlas opens, and
+  //    until then each part still opens under the name it has;
+  //  - read() follows an old key only to the page that was really moved from it, never to another page that
+  //    happens to have the shorter name.
+  const movedFile = join(dir, ".moved.json");
+  const movedPages = () => { try { return JSON.parse(readFileSync(movedFile, "utf8")); } catch { return {}; } };
+
+  // Moves what is still under `from` to `to`, in Review and in the pages. True when nothing is left under `from`.
+  function finishMove(from, to) {
+    let left = false;
+    for (const base of [review, dir]) {
+      if (!existsSync(fileOf(base, from))) continue;
+      if (existsSync(fileOf(base, to))) { left = true; continue; } // never replaces a file
+      try {
+        renameSync(fileOf(base, from), fileOf(base, to));
+      } catch (err) {
+        left = true;
+        console.error(`Atlas: couldn't move ${from.key} to ${to.key} (${err.code ?? err.message}); trying again next time Atlas opens`);
+      }
+    }
+    if (!existsSync(fileOf(review, from))) {
+      const i = index();
+      if (i[from.key]) {
+        i[to.key] ??= i[from.key];
+        delete i[from.key];
+        saveIndex(i);
+      }
+    }
+    return !left;
+  }
+
   function tidyDashNames() {
+    const moved = movedPages();
+    const finished = (from, to) => log(from.scope, `Renamed ${from.key} to ${to.key} (page names no longer end in a dash)`);
+    // Moves an earlier start began but couldn't finish.
+    for (const [fromKey, toKey] of Object.entries(moved)) {
+      const from = parseKey(fromKey);
+      const to = parseKey(toKey);
+      if (!from || !to) continue;
+      const half = existsSync(fileOf(review, from)) || existsSync(fileOf(dir, from));
+      if (half && finishMove(from, to)) finished(from, to);
+    }
+    // New ones.
     const keys = new Set([...pagesIn(dir), ...pagesIn(review)].map((p) => p.key).filter((key) => key.endsWith("-")));
     for (const key of keys) {
+      if (moved[key]) continue;
       const from = parseKey(key);
       const to = parseKey(withoutEndDash(key));
       if (!from || !to) continue;
       if (existsSync(fileOf(dir, to)) || existsSync(fileOf(review, to))) continue;
-      const done = [];
+      moved[from.key] = to.key;
       try {
-        for (const base of [review, dir]) {
-          if (!existsSync(fileOf(base, from))) continue;
-          renameSync(fileOf(base, from), fileOf(base, to));
-          done.push(base);
-        }
+        writeFileSync(movedFile, JSON.stringify(moved, null, 2));
       } catch (err) {
-        // Put back whatever moved, so a page and its waiting change never end up under different names.
-        for (const base of done) { try { renameSync(fileOf(base, to), fileOf(base, from)); } catch {} }
-        console.error(`Atlas: couldn't rename ${key} (${err.code ?? err.message}); it keeps its old name`);
+        console.error(`Atlas: couldn't note the move of ${key} (${err.code ?? err.message}); it keeps its old name`);
+        delete moved[from.key];
         continue;
       }
-      const i = index();
-      if (i[from.key]) {
-        i[to.key] = i[from.key];
-        delete i[from.key];
-        saveIndex(i);
-      }
-      log(from.scope, `Renamed ${from.key} to ${to.key} (page names no longer end in a dash)`);
+      if (finishMove(from, to)) finished(from, to);
     }
   }
   tidyDashNames();
@@ -157,10 +189,11 @@ export function openAtlas({ dir, emit }) {
       return { error: `Atlas couldn't open ${k.key} just now (${err.code ?? err.message}). Try again in a moment.`, unreadable: true };
     }
     if (text === null && pending === null) {
-      // An old key that ended in a dash: the page may have moved to the name without it (tidyDashNames).
-      // The answer carries the page's current key.
-      if (k.name.endsWith("-") && parseKey(withoutEndDash(k.key))) {
-        const moved = read(withoutEndDash(k.key));
+      // An old key that ended in a dash, for a page that was moved to the name without it (tidyDashNames).
+      // Only a page really moved from this key is followed. The answer carries the page's current key.
+      const to = movedPages()[k.key];
+      if (to && to !== k.key && parseKey(to)) {
+        const moved = read(to);
         if (!moved.missing) return moved;
       }
       // `missing`: checked for certain, neither the page nor a waiting change is there.

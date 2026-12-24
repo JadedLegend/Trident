@@ -73,3 +73,34 @@ test("an old key that ended in a dash is still reported missing when no page is 
   assert.equal(r.missing, true);
   assert.match(r.error, new RegExp(OLD));
 });
+
+test("an old key never opens a different page that only shares the shorter name", (t) => {
+  const dir = folder(t);
+  put(join(dir, "global", "decisions", `${OLD}.md`), "# Old\n\nOld one.\n");
+  put(join(dir, "global", "decisions", `${NEW}.md`), "# New\n\nNew one.\n");
+  const atlas = openAtlas({ dir, emit: () => {} }); // the shorter name is taken, so the old page isn't moved
+  assert.deepEqual(atlas.remove(`global/decisions/${OLD}`), {});
+  const r = atlas.read(`global/decisions/${OLD}`);
+  assert.equal(r.missing, true);
+  assert.equal(r.text, undefined);
+});
+
+test("a move that stopped half way is finished the next time Atlas opens", (t) => {
+  const dir = folder(t);
+  // The waiting change was moved, then the page's own move failed (say, a locked file).
+  put(join(dir, ".moved.json"), JSON.stringify({ [`global/decisions/${OLD}`]: `global/decisions/${NEW}` }));
+  put(join(dir, "global", "decisions", `${OLD}.md`), `# ${LONG}\n\nThe page.\n`);
+  put(join(dir, ".review", "global", "decisions", `${NEW}.md`), `# ${LONG}\n\nA change.\n`);
+  put(join(dir, ".review", "index.json"), JSON.stringify({ [`global/decisions/${OLD}`]: { by: "claude", why: "Better", at: 1 } }));
+
+  const atlas = openAtlas({ dir, emit: () => {} });
+  assert.equal(existsSync(join(dir, "global", "decisions", `${OLD}.md`)), false);
+  assert.match(readFileSync(join(dir, "global", "decisions", `${NEW}.md`), "utf8"), /The page\./);
+  const snap = atlas.snapshot();
+  assert.deepEqual(snap.pages.map((p) => p.key), [`global/decisions/${NEW}`]);
+  assert.deepEqual(snap.review.map((p) => [p.key, p.by, p.isNew]), [[`global/decisions/${NEW}`, "claude", false]]);
+  assert.match(snap.log[0].text, /^Renamed .*\(page names no longer end in a dash\)$/);
+  const byOld = atlas.read(`global/decisions/${OLD}`);
+  assert.equal(byOld.key, `global/decisions/${NEW}`);
+  assert.match(byOld.pending, /A change\./);
+});
