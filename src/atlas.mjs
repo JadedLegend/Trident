@@ -11,8 +11,15 @@
 // are saved straight away. It's a plain folder, so Obsidian can open it too.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, copyFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { createHash } from "node:crypto";
 
 export const KINDS = ["requirements", "goals", "decisions", "problems", "sessions", "insights"];
+
+// A page title becomes the last part of its key. Exported so others (the Dreamer) can tell which key a title will get.
+// A title with no a-z or 0-9 in it (all accents, another alphabet, emoji) gets "page-" and a short hash of the title,
+// so two such pages don't share one key.
+export const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60)
+  || `page-${createHash("sha1").update(String(t).trim().toLowerCase()).digest("hex").slice(0, 8)}`;
 
 export function openAtlas({ dir, emit }) {
   const review = join(dir, ".review");
@@ -21,10 +28,16 @@ export function openAtlas({ dir, emit }) {
   const reviewIndex = join(review, "index.json");
   for (const d of [dir, review, old]) mkdirSync(d, { recursive: true });
 
+  // Lists and the log are drawn even when one file can't be read, so this one forgives every error.
   const readOr = (f, fallback = null) => { try { return readFileSync(f, "utf8"); } catch { return fallback; } };
+  // For read(): null only when the file isn't there. Any other failure (locked, no permission) is thrown, so it is
+  // never taken to mean "no page" by someone deciding whether a title is free.
+  const readIfThere = (f) => {
+    try { return readFileSync(f, "utf8"); }
+    catch (err) { if (err.code === "ENOENT" || err.code === "ENOTDIR") return null; throw err; }
+  };
   const index = () => { try { return JSON.parse(readFileSync(reviewIndex, "utf8")); } catch { return {}; } };
   const saveIndex = (i) => writeFileSync(reviewIndex, JSON.stringify(i, null, 2));
-  const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "page";
   const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 
   // A page's key is "scope/kind/name". Returns null for anything that isn't one.
@@ -108,19 +121,35 @@ export function openAtlas({ dir, emit }) {
     read(key) {
       const k = parseKey(key);
       if (!k) return { error: "That isn't an Atlas page. Keys look like global/decisions/keep-it-simple." };
-      const text = readOr(fileOf(dir, k));
-      const pending = readOr(fileOf(review, k));
-      if (text === null && pending === null) return { error: `There's no page ${k.key}.` };
+      let text, pending;
+      try {
+        text = readIfThere(fileOf(dir, k));
+        pending = readIfThere(fileOf(review, k));
+      } catch (err) {
+        // `unreadable`: the page may well be there; Trident just couldn't open it right now.
+        return { error: `Atlas couldn't open ${k.key} just now (${err.code ?? err.message}). Try again in a moment.`, unreadable: true };
+      }
+      // `missing`: checked for certain, neither the page nor a waiting change is there.
+      if (text === null && pending === null) return { error: `There's no page ${k.key}.`, missing: true };
       return { ...k, text, pending, pendingInfo: index()[k.key] ?? null };
     },
 
     // An agent's new or changed page. It waits in Review until the user accepts it.
-    propose({ scope, kind, title, text, by, why = "" }) {
+    // `onlyNew`: only make a new page. Refused (with `exists: true`) when the page or a waiting change is already
+    // there, even if a check a moment earlier said it wasn't: the Review copy is created exclusively, never replaced.
+    propose({ scope, kind, title, text, by, why = "", onlyNew = false }) {
       const k = keyFor(scope, kind, title);
       if (!k || k.error) return k ?? { error: "Give the page a title." };
       const f = fileOf(review, k);
+      const taken = { error: `There's already a page or a waiting change at ${k.key}.`, exists: true };
+      if (onlyNew && existsSync(fileOf(dir, k))) return taken;
       mkdirSync(dirname(f), { recursive: true });
-      writeFileSync(f, withTitle(title, text));
+      try {
+        writeFileSync(f, withTitle(title, text), onlyNew ? { flag: "wx" } : undefined);
+      } catch (err) {
+        if (onlyNew && err.code === "EEXIST") return taken;
+        throw err;
+      }
       const i = index();
       i[k.key] = { by, why: String(why).slice(0, 300), at: Date.now() };
       saveIndex(i);
@@ -134,7 +163,7 @@ export function openAtlas({ dir, emit }) {
       if (!k || !existsSync(f)) return { error: "There's nothing waiting for review there." };
       const info = index()[k.key];
       const isNew = !existsSync(fileOf(dir, k));
-      const by = { lead: "the Lead", claude: "Claude", codex: "Codex", openrouter: "OpenRouter" }[info?.by] ?? info?.by ?? "an agent";
+      const by = { lead: "the Lead", claude: "Claude", codex: "Codex", openrouter: "OpenRouter", dreamer: "the Dreamer" }[info?.by] ?? info?.by ?? "an agent";
       save(k, readFileSync(f, "utf8"), `${isNew ? "Added" : "Updated"} ${titleOf(readOr(f), k.name)} (${k.kind}), written by ${by}`);
       rmSync(f, { force: true });
       const i = index();

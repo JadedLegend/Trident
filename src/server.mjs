@@ -12,10 +12,15 @@
 //   POST /interrupt   { wp }                       stop that Lead's current turn
 //   POST /atlas/read|accept|discard|write|remove|refresh   each project's Atlas, plus Global (see atlas.mjs)
 //   POST /library/read|save|discard|write|restore|old/delete   the shared Library (see library.mjs)
+//   POST /agents/read|write|save|discard|draft|improve|principles|install|refresh   007's agent builder (draft: { direction, name? };
+//        write/save/discard/improve/principles take the rev from read, and answer 409 when the agent changed meanwhile)
+//   POST /dreamer/dream|stop|settings|interests|refresh   the Dreamer, 007's research colleague (dream: { wp? }; see dreamer.mjs)
+//   Closing Trident (Ctrl+C, closing its window, a polite stop) first writes down a dream that is running.
 //   POST /settings    { maxAgents?, permissions?, background?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
 //   GET  /about                                    { app: "trident", root }: which Trident this is (for the shortcut)
+import { constants as osConstants } from "node:os";
 import { createServer } from "node:http";
 import { readFileSync, appendFileSync, mkdirSync, existsSync } from "node:fs";
 import { join, dirname, resolve, extname } from "node:path";
@@ -27,6 +32,9 @@ import { openRouterConfig, saveKey, removeKey } from "./openrouter.mjs";
 import { openCatalog } from "./models.mjs";
 import { openWorkplaces } from "./workplaces.mjs";
 import { openLibrary } from "./library.mjs";
+import { openAgents } from "./agents.mjs";
+import { openDreamer, dreamerSessionOptions } from "./dreamer.mjs";
+import { claudeSession } from "./claude.mjs";
 import { openAtlas } from "./atlas.mjs";
 import { openSettings } from "./settings.mjs";
 import { scanFolder, cloneRepo, pickFolder } from "./project-setup.mjs";
@@ -62,8 +70,49 @@ const announceKeys = () => emit({ type: "keys", openrouter: openrouter ? { set: 
 const party = openParty({ emit, openrouter: getOpenrouter });
 const codex = startCodex({ emit, onRateLimits: (r) => party.codexUsage(r) });
 const library = openLibrary({ dir: join(root, "library"), emit });
+const agents = openAgents({ dir: join(root, "agents"), emit, ask: async (prompt) => {
+  const session = claudeSession({
+    cwd: root,
+    instructions: "You write agent definition files. Reply with only the file.",
+    model: settings.get().models?.claude || undefined,
+    allowedTools: [],
+    // An empty allow list alone leaves built-in tools available; tools: [] gives the session none.
+    permissions: { permissionMode: "default" },
+    tools: [],
+    canUseTool: async () => ({ behavior: "deny", message: "Answer without tools." }),
+  });
+  try {
+    return await session.run(prompt);
+  } finally {
+    session.close();
+  }
+} });
 const atlas = openAtlas({ dir: join(root, "atlas"), emit });
 const workplaces = openWorkplaces({ root, dataDir, emit, gate, codex, openrouter: getOpenrouter, library, atlas, party, settings });
+// The Dreamer. A dream is three Claude sessions (plan, research, write; see dreamer.mjs), and this runs one of them.
+// The web and the project's private details are never in the same session: research gets web tools and only the
+// checked questions, plan and write get the project details and no web. What each stage may use comes from one place,
+// the Dreamer's `tools` setting cut to that stage's share, and dreamerSessionOptions checks every tool call: no tool
+// outside that list, nothing beyond web and read-only file tools ever, file reads only inside the project and away
+// from secrets, web searches and fetches only to public sites and without the project's details (`keepOut`) in them.
+const dreamer = openDreamer({ dir: join(root, "agents", ".dreamer"), emit, workplaces, atlas, modelOf: () => settings.get().models?.claude || null, research: async (prompt, cwd, { stage, tools, keepOut, maxTurns, signal } = {}) => {
+  if (signal?.aborted) throw signal.reason;
+  const stopper = new AbortController();
+  const session = claudeSession({
+    ...dreamerSessionOptions({ stage, tools, folder: cwd, keepOut, maxTurns }),
+    model: settings.get().models?.claude || undefined,
+    abortController: stopper,
+  });
+  // Stop (or the time limit) ends the Claude process, not just the conversation.
+  const stop = () => { stopper.abort(); session.close(); };
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    return await session.run(prompt);
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    session.close();
+  }
+} });
 // Plan usage for the party cards: Codex and OpenRouter at start and every ten minutes (Claude reports through its Lead).
 const refreshPlans = () => { codex.refreshUsage(); party.openrouterUsage(); };
 refreshPlans();
@@ -71,6 +120,8 @@ setInterval(refreshPlans, 10 * 60 * 1000).unref();
 party.changed();
 atlas.changed();
 library.changed();
+agents.changed();
+dreamer.refresh().catch((err) => console.error("Dreamer:", err.message)); // works out which project it would dream about next, so the card isn't empty at start
 settings.announce();
 announceKeys();
 const catalog = openCatalog({ codex });
@@ -160,8 +211,12 @@ const server = createServer(async (req, res) => {
       if (r.error) return send(400, r.error);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/workplaces/remove") {
-      const r = workplaces.remove((await body(req)).wp);
+      const { wp } = await body(req);
+      const r = workplaces.remove(wp);
       if (r.error) return send(400, r.error);
+      // A dream about it stops, and nothing more goes to its Atlas. The workplace is already gone, so a problem
+      // here is logged rather than reported as a failed removal.
+      try { dreamer.workplaceRemoved(wp); } catch (err) { console.error("Dreamer:", err?.message ?? err); }
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/goal/cancel") {
       const r = workplaces.cancelGoal((await body(req)).wp);
@@ -192,6 +247,37 @@ const server = createServer(async (req, res) => {
         action === "old/delete" ? library.deleteOld(d.path) :
         action === "refresh" ? (library.changed(), {}) :
         { error: "Unknown Library action." };
+      if (r.error) return send(400, r.error);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
+    } else if (req.method === "POST" && req.url.startsWith("/agents/")) {
+      const d = await body(req);
+      const action = req.url.slice("/agents/".length);
+      const r =
+        action === "read" ? agents.read(d.name) :
+        // rev is the revision the tab opened; a stale one changes nothing and answers 409 { stale: true }.
+        action === "write" ? agents.write(d.name, String(d.text ?? ""), "you", d.why ?? "", { rev: d.rev }) :
+        // With text, save writes and saves in one step. Without it, it saves the waiting draft.
+        action === "save" ? agents.save(d.name, { text: typeof d.text === "string" ? d.text : undefined, rev: d.rev, why: d.why ?? "Edited by you" }) :
+        action === "discard" ? agents.discard(d.name, { rev: d.rev }) :
+        action === "draft" ? await agents.draftFromDirection(d.direction, "you", d.name) :
+        action === "improve" ? await agents.improve(d.name, "you", { rev: d.rev }) :
+        action === "principles" ? agents.addPrinciples(d.name, d.ids, { rev: d.rev }) :
+        action === "install" ? agents.install(d.name, workplaces.get(d.wp)?.folder, { overwrite: d.overwrite }) :
+        action === "refresh" ? (agents.changed(), {}) :
+        { error: "Unknown agent action." };
+      if (r.error && !r.exists && !r.stale) return send(400, r.error);
+      res.writeHead(r.exists || r.stale ? 409 : 200, { "content-type": "application/json" }).end(JSON.stringify(r));
+    } else if (req.method === "POST" && req.url.startsWith("/dreamer/")) {
+      // The Dreamer: dream now (spends plan usage), change its settings, or work out which project it would pick.
+      const d = await body(req);
+      const action = req.url.slice("/dreamer/".length);
+      const r =
+        action === "dream" ? await dreamer.dream({ wp: d.wp }) :
+        action === "stop" ? dreamer.stop() :
+        action === "settings" ? dreamer.setSettings(d) :
+        action === "interests" ? { interests: await dreamer.interests() } :
+        action === "refresh" ? await dreamer.refresh() :
+        { error: "Unknown Dreamer action." };
       if (r.error) return send(400, r.error);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url === "/settings") {
@@ -281,3 +367,15 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(PORT, "127.0.0.1", () => console.log(`Trident running at http://127.0.0.1:${server.address().port}`));
+
+// Closing Trident: Ctrl+C (SIGINT), closing its window (SIGHUP on Windows), Ctrl+Break (SIGBREAK) or a polite stop
+// (SIGTERM). A dream that is running gets its end line written before Trident exits. A forced stop (taskkill /F,
+// which the Trident shortcut uses to replace a stuck copy) can't be caught; the Dreamer closes that dream's record
+// as "interrupted" the next time Trident starts.
+// Only the signals this system has: SIGBREAK exists on Windows alone.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"].filter((name) => name in osConstants.signals)) {
+  process.once(signal, () => {
+    try { dreamer.shutdown(); } catch (err) { console.error("Dreamer:", err?.message ?? err); }
+    process.exit(0);
+  });
+}

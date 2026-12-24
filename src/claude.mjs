@@ -15,7 +15,12 @@ export const contextTokens = (u) => (u ? (u.input_tokens ?? 0) + (u.cache_read_i
 
 // `permissions`: { permissionMode, allowDangerouslySkipPermissions } from permissions.mjs; without it every
 // unlisted tool goes through canUseTool. `disallowedTools` are refused at every level (checkers' edit tools).
-export function claudeSession({ cwd, instructions, allowedTools, disallowedTools, canUseTool, onToolUse, model, env, mcpServers = {}, effort, onMemory, onRateLimit, permissions = { permissionMode: "default" } }) {
+// `tools`: the built-in tools the session has at all ([] means none); left out, it has Claude Code's usual set.
+// `hooks`: SDK hooks, such as a PreToolUse check that sees every tool call, even ones that need no approval.
+// `maxTurns` caps how many steps one answer may take; `abortController` stops the session from outside.
+// `ownPrompt`: use `instructions` as the whole system prompt instead of adding them to Claude Code's own. Claude Code's
+// prompt tells the model the working folder and its git status (branch, recent commits); this one tells it nothing.
+export function claudeSession({ cwd, instructions, allowedTools, disallowedTools, canUseTool, onToolUse, model, env, mcpServers = {}, effort, onMemory, onRateLimit, permissions = { permissionMode: "default" }, tools, hooks, maxTurns, abortController, ownPrompt = false }) {
   const inbox = [];
   let wake = null;
   let waiting = null; // the run() currently waiting for a reply
@@ -41,7 +46,11 @@ export function claudeSession({ cwd, instructions, allowedTools, disallowedTools
       allowedTools,
       ...(disallowedTools && { disallowedTools }),
       ...permissions,
-      systemPrompt: { type: "preset", preset: "claude_code", append: instructions },
+      ...(tools !== undefined && { tools }),
+      ...(hooks && { hooks }),
+      ...(maxTurns && { maxTurns }),
+      ...(abortController && { abortController }),
+      systemPrompt: ownPrompt ? instructions : { type: "preset", preset: "claude_code", append: instructions },
       canUseTool,
       ...(model && { model }),
       ...(effort && { effort }),
@@ -64,9 +73,13 @@ export function claudeSession({ cwd, instructions, allowedTools, disallowedTools
           waiting = null;
           // An API failure (bad key, no credit) can arrive as a "success" result with is_error set.
           if (m.subtype === "success" && !m.is_error) w?.resolve(m.result ?? "");
+          else if (m.subtype === "error_max_turns") w?.reject(new Error("Claude reached its step limit before it finished answering."));
           else w?.reject(new Error(m.is_error ? String(m.result ?? "API error").slice(0, 300) : `Claude stopped: ${m.subtype}`));
         }
       }
+      // The stream ended without a result for the message being waited on: say so, instead of waiting forever.
+      waiting?.reject(new Error("Claude stopped without answering."));
+      waiting = null;
     } catch (err) {
       waiting?.reject(err);
     }
