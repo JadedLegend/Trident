@@ -17,9 +17,12 @@ export const KINDS = ["requirements", "goals", "decisions", "problems", "session
 
 // A page title becomes the last part of its key. Exported so others (the Dreamer) can tell which key a title will get.
 // A title with no a-z or 0-9 in it (all accents, another alphabet, emoji) gets "page-" and a short hash of the title,
-// so two such pages don't share one key.
-export const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60)
+// so two such pages don't share one key. Keys stop at 60 characters and never end in a dash, even when the cut
+// lands just after one.
+export const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).replace(/-+$/, "")
   || `page-${createHash("sha1").update(String(t).trim().toLowerCase()).digest("hex").slice(0, 8)}`;
+// A key with the dash at its end taken off. Older Trident could leave one there (see tidyDashNames).
+const withoutEndDash = (key) => String(key ?? "").replace(/-+$/, "");
 
 export function openAtlas({ dir, emit }) {
   const review = join(dir, ".review");
@@ -84,6 +87,72 @@ export function openAtlas({ dir, emit }) {
     return out.sort((a, b) => b.updated - a.updated);
   }
 
+  // Older Trident cut a long title at 60 characters even when that left a dash at the end of its key. Such a page
+  // moves to the same name without the dash, with any change waiting for it in Review, unless that name is already
+  // taken (then it stays where it is). Each move is written down in .moved.json before anything is renamed, so:
+  //  - a move that stopped half way (one file renamed, the other not) is finished the next time Atlas opens, and
+  //    until then each part still opens under the name it has;
+  //  - read() follows an old key only to the page that was really moved from it, never to another page that
+  //    happens to have the shorter name.
+  const movedFile = join(dir, ".moved.json");
+  const movedPages = () => { try { return JSON.parse(readFileSync(movedFile, "utf8")); } catch { return {}; } };
+
+  // Moves what is still under `from` to `to`, in Review and in the pages. True when nothing is left under `from`.
+  function finishMove(from, to) {
+    let left = false;
+    for (const base of [review, dir]) {
+      if (!existsSync(fileOf(base, from))) continue;
+      if (existsSync(fileOf(base, to))) { left = true; continue; } // never replaces a file
+      try {
+        renameSync(fileOf(base, from), fileOf(base, to));
+      } catch (err) {
+        left = true;
+        console.error(`Atlas: couldn't move ${from.key} to ${to.key} (${err.code ?? err.message}); trying again next time Atlas opens`);
+      }
+    }
+    if (!existsSync(fileOf(review, from))) {
+      const i = index();
+      if (i[from.key]) {
+        i[to.key] ??= i[from.key];
+        delete i[from.key];
+        saveIndex(i);
+      }
+    }
+    return !left;
+  }
+
+  function tidyDashNames() {
+    const moved = movedPages();
+    const finished = (from, to) => log(from.scope, `Renamed ${from.key} to ${to.key} (page names no longer end in a dash)`);
+    // Moves an earlier start began but couldn't finish.
+    for (const [fromKey, toKey] of Object.entries(moved)) {
+      const from = parseKey(fromKey);
+      const to = parseKey(toKey);
+      if (!from || !to) continue;
+      const half = existsSync(fileOf(review, from)) || existsSync(fileOf(dir, from));
+      if (half && finishMove(from, to)) finished(from, to);
+    }
+    // New ones.
+    const keys = new Set([...pagesIn(dir), ...pagesIn(review)].map((p) => p.key).filter((key) => key.endsWith("-")));
+    for (const key of keys) {
+      if (moved[key]) continue;
+      const from = parseKey(key);
+      const to = parseKey(withoutEndDash(key));
+      if (!from || !to) continue;
+      if (existsSync(fileOf(dir, to)) || existsSync(fileOf(review, to))) continue;
+      moved[from.key] = to.key;
+      try {
+        writeFileSync(movedFile, JSON.stringify(moved, null, 2));
+      } catch (err) {
+        console.error(`Atlas: couldn't note the move of ${key} (${err.code ?? err.message}); it keeps its old name`);
+        delete moved[from.key];
+        continue;
+      }
+      if (finishMove(from, to)) finished(from, to);
+    }
+  }
+  tidyDashNames();
+
   // Everything the screen needs (page text is fetched when a page is opened).
   function snapshot() {
     const i = index();
@@ -108,30 +177,46 @@ export function openAtlas({ dir, emit }) {
   }
   const withTitle = (title, text) => (/^#\s+/.test(String(text).trim()) ? String(text).trim() : `# ${String(title).trim()}\n\n${String(text).trim()}`) + "\n";
 
+  // `follow`: whether an old key may be followed to where its page moved. A move is only ever one step (a name
+  // ending in a dash to the same name without it), so the page it leads to is read with follow off: even a
+  // .moved.json edited by hand into a loop can't make read() go round in circles.
+  // The public read(key) is readPage(key, true); the follow switch stays inside Atlas.
+  function readPage(key, follow) {
+    const k = parseKey(key);
+    if (!k) return { error: "That isn't an Atlas page. Keys look like global/decisions/keep-it-simple." };
+    let text, pending;
+    try {
+      text = readIfThere(fileOf(dir, k));
+      pending = readIfThere(fileOf(review, k));
+    } catch (err) {
+      // `unreadable`: the page may well be there; Trident just couldn't open it right now.
+      return { error: `Atlas couldn't open ${k.key} just now (${err.code ?? err.message}). Try again in a moment.`, unreadable: true };
+    }
+    if (text === null && pending === null) {
+      // An old key that ended in a dash, for a page that was moved to the name without it (tidyDashNames).
+      // Only a page really moved from this key is followed. The answer carries the page's current key.
+      const to = follow ? movedPages()[k.key] : null;
+      if (to && to !== k.key && parseKey(to)) {
+        const moved = readPage(to, false);
+        if (!moved.missing) return moved;
+      }
+      // `missing`: checked for certain, neither the page nor a waiting change is there.
+      return { error: `There's no page ${k.key}.`, missing: true };
+    }
+    return { ...k, text, pending, pendingInfo: index()[k.key] ?? null };
+  }
+
+  const read = (key) => readPage(key, true);
+
   return {
     snapshot,
     changed,
+    read,
 
     // For agents: the pages of their own workplace and Global, as one line each.
     list(scopes) {
       const pages = pagesIn(dir).filter((p) => scopes.includes(p.scope));
       return pages.map((p) => `${p.key} — ${p.title}`).join("\n");
-    },
-
-    read(key) {
-      const k = parseKey(key);
-      if (!k) return { error: "That isn't an Atlas page. Keys look like global/decisions/keep-it-simple." };
-      let text, pending;
-      try {
-        text = readIfThere(fileOf(dir, k));
-        pending = readIfThere(fileOf(review, k));
-      } catch (err) {
-        // `unreadable`: the page may well be there; Trident just couldn't open it right now.
-        return { error: `Atlas couldn't open ${k.key} just now (${err.code ?? err.message}). Try again in a moment.`, unreadable: true };
-      }
-      // `missing`: checked for certain, neither the page nor a waiting change is there.
-      if (text === null && pending === null) return { error: `There's no page ${k.key}.`, missing: true };
-      return { ...k, text, pending, pendingInfo: index()[k.key] ?? null };
     },
 
     // An agent's new or changed page. It waits in Review until the user accepts it.

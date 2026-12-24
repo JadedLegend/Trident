@@ -3075,6 +3075,8 @@ async function drawAtlasPage(key) {
   const main = $("atlas-main");
   if (!res.ok) { main.replaceChildren(el("p", "error", await res.text())); return; }
   const r = await res.json();
+  // An old link may name a page that has since moved (Atlas page names no longer end in a dash): follow it.
+  if (r.key && r.key !== key) { atlasAfter("page", r.key); return; }
   const wrap = el("div", "atlas-page");
   wrap.style.display = "grid";
   wrap.style.gap = "1rem";
