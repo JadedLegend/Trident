@@ -104,3 +104,14 @@ test("a move that stopped half way is finished the next time Atlas opens", (t) =
   assert.equal(byOld.key, `global/decisions/${NEW}`);
   assert.match(byOld.pending, /A change\./);
 });
+
+test("a .moved.json that loops back on itself doesn't send read() round in circles", (t) => {
+  const dir = folder(t);
+  const a = `global/decisions/${OLD}`;
+  const b = "global/decisions/other-";
+  put(join(dir, ".moved.json"), JSON.stringify({ [a]: b, [b]: a }));
+  const atlas = openAtlas({ dir, emit: () => {} });
+  const r = atlas.read(a);
+  assert.equal(r.missing, true);
+  assert.match(r.error, new RegExp(OLD));
+});

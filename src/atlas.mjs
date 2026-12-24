@@ -177,7 +177,10 @@ export function openAtlas({ dir, emit }) {
   }
   const withTitle = (title, text) => (/^#\s+/.test(String(text).trim()) ? String(text).trim() : `# ${String(title).trim()}\n\n${String(text).trim()}`) + "\n";
 
-  function read(key) {
+  // `follow`: whether an old key may be followed to where its page moved. A move is only ever one step (a name
+  // ending in a dash to the same name without it), so the page it leads to is read with follow off: even a
+  // .moved.json edited by hand into a loop can't make read() go round in circles.
+  function read(key, { follow = true } = {}) {
     const k = parseKey(key);
     if (!k) return { error: "That isn't an Atlas page. Keys look like global/decisions/keep-it-simple." };
     let text, pending;
@@ -191,9 +194,9 @@ export function openAtlas({ dir, emit }) {
     if (text === null && pending === null) {
       // An old key that ended in a dash, for a page that was moved to the name without it (tidyDashNames).
       // Only a page really moved from this key is followed. The answer carries the page's current key.
-      const to = movedPages()[k.key];
+      const to = follow ? movedPages()[k.key] : null;
       if (to && to !== k.key && parseKey(to)) {
-        const moved = read(to);
+        const moved = read(to, { follow: false });
         if (!moved.missing) return moved;
       }
       // `missing`: checked for certain, neither the page nor a waiting change is there.
