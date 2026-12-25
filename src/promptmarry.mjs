@@ -52,6 +52,27 @@ export const PONYTAIL_REVIEW = "Run a Ponytail over-engineering review on the cu
 
 const ENGINES = new Set(["claude", "codex", "openrouter"]);
 
+// Codex read-only can still read files. PromptMarry starts Codex with these
+// settings so pasted text cannot make it open local files or run commands.
+export const PROMPT_MARRY_CODEX = {
+  sandbox: "read-only",
+  approvalPolicy: "never",
+  developerInstructions: "Answer in text only. Do not read files, run commands, or use tools.",
+  config: {
+    web_search: "disabled",
+    tools: { experimental_request_user_input: { enabled: false } },
+    features: {
+      shell_tool: false,
+      unified_exec: false,
+      view_image: false,
+      multi_agent: false,
+      goals: false,
+      apps: false,
+      sleep_tool: false,
+    },
+  },
+};
+
 function textOf(value, empty) {
   const text = String(value ?? "").trim();
   if (!text) return { error: empty };
@@ -163,7 +184,8 @@ export function openPromptMarry({ ask }) {
     const idea = textOf(input.idea, "Write the idea you want the models to look at first.");
     if (idea.error) return idea;
     const mode = COUNCIL[input.mode] ? input.mode : "standard";
-    const wanted = [...new Set((Array.isArray(input.engines) ? input.engines : []).map(engineOf).filter(Boolean))].slice(0, 4);
+    const chosen = Array.isArray(input.engines) ? input.engines : input.engines ? [input.engines] : [];
+    const wanted = [...new Set(chosen.map(engineOf).filter(Boolean))].slice(0, 4);
     if (!wanted.length) return { error: "Pick at least one model." };
     const started = Date.now();
     const responses = await Promise.all(wanted.map(async (engine, idx) => {

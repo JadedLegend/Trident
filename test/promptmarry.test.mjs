@@ -1,7 +1,7 @@
 // Run with: node --test test/promptmarry.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openPromptMarry, parseChainSteps, parseExplain, improvePromptParts, PONYTAIL_REVIEW } from "../src/promptmarry.mjs";
+import { openPromptMarry, parseChainSteps, parseExplain, improvePromptParts, PONYTAIL_REVIEW, PROMPT_MARRY_CODEX } from "../src/promptmarry.mjs";
 
 test("chain steps split on the PromptMarry headers", () => {
   const steps = parseChainSteps("=== STEP 1: Look ===\nRead the file.\n\n=== STEP 2: Change ===\nEdit one line.\n");
@@ -64,6 +64,18 @@ test("council asks each chosen model and can skip the wrap-up", async () => {
   assert.equal(out.responses.length, 2);
   assert.equal(out.synthesis, null);
   assert.equal((await marry.council({ idea: "x", engines: [] })).error, "Pick at least one model.");
+  const one = await marry.council({ idea: "ship it", engines: "codex", mode: "standard", synthesize: false });
+  assert.equal(one.responses.length, 1);
+  assert.equal(one.responses[0].engine, "codex");
+});
+
+test("PromptMarry asks Codex with local tools switched off", () => {
+  assert.equal(PROMPT_MARRY_CODEX.sandbox, "read-only");
+  assert.equal(PROMPT_MARRY_CODEX.approvalPolicy, "never");
+  assert.equal(PROMPT_MARRY_CODEX.config.web_search, "disabled");
+  assert.equal(PROMPT_MARRY_CODEX.config.features.shell_tool, false);
+  assert.equal(PROMPT_MARRY_CODEX.config.features.view_image, false);
+  assert.match(PROMPT_MARRY_CODEX.developerInstructions, /Do not read files/);
 });
 
 test("council wrap-up uses a model that answered, not one that failed", async () => {

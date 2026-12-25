@@ -21,9 +21,10 @@
 //   GET  /models                                   the models each service offers you right now
 //   POST /keys/openrouter { key }   POST /keys/openrouter/remove   add (checked first) or remove the OpenRouter key
 //   GET  /about                                    { app: "trident", root }: which Trident this is (for the shortcut)
-import { constants as osConstants } from "node:os";
+import { constants as osConstants, tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { readFileSync, appendFileSync, mkdirSync, existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join, dirname, resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGate } from "./gate.mjs";
@@ -40,7 +41,7 @@ import { openAtlas } from "./atlas.mjs";
 import { openSettings } from "./settings.mjs";
 import { scanFolder, cloneRepo, pickFolder } from "./project-setup.mjs";
 import { guard } from "./guard.mjs";
-import { openPromptMarry } from "./promptmarry.mjs";
+import { openPromptMarry, PROMPT_MARRY_CODEX } from "./promptmarry.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = join(root, "data");
@@ -127,7 +128,8 @@ dreamer.refresh().catch((err) => console.error("Dreamer:", err.message)); // wor
 settings.announce();
 announceKeys();
 const catalog = openCatalog({ codex });
-// PromptMarry asks a model the same way Ask several does: no tools, your own sign-in, never a stored extra key.
+// PromptMarry asks a model with your own sign-in. Claude is started with no tools.
+// Codex is started with local tools switched off, in an empty folder, so pasted text cannot make it read files.
 async function askPromptMarry(engine, system, user) {
   if (engine === "claude") {
     const session = claudeSession({
@@ -148,11 +150,21 @@ async function askPromptMarry(engine, system, user) {
   if (engine === "codex") {
     const why = codex.unavailableReason();
     if (why) throw new Error(why);
-    const t = await codex.thread({ cwd: root, sandbox: "read-only", onRequest: async () => ({ decision: "decline" }), model: settings.get().models?.codex || undefined });
+    const cwd = await mkdtemp(join(tmpdir(), "trident-promptmarry-"));
     try {
-      return await t.run(`${system}\n\n${user}`);
+      const t = await codex.thread({
+        cwd,
+        ...PROMPT_MARRY_CODEX,
+        onRequest: async () => ({ decision: "decline" }),
+        model: settings.get().models?.codex || undefined,
+      });
+      try {
+        return await t.run(`${system}\n\n${user}`);
+      } finally {
+        t.close();
+      }
     } finally {
-      t.close();
+      await rm(cwd, { recursive: true, force: true }).catch(() => {});
     }
   }
   if (engine === "openrouter") {

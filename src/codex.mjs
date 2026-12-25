@@ -87,9 +87,18 @@ export function startCodex({ emit, onRateLimits }) {
   // One conversation with Codex. `run(text)` resolves with Codex's final message for that turn.
   // approvalPolicy: "untrusted" asks about almost every command; "on-request" only when Codex wants to step
   // outside its sandbox; "never" not at all (see permissions.mjs).
-  async function thread({ cwd, sandbox = "workspace-write", approvalPolicy = "untrusted", onRequest, onItem, onUsage, effort = "medium", model }) {
+  async function thread({ cwd, sandbox = "workspace-write", approvalPolicy = "untrusted", onRequest, onItem, onUsage, effort = "medium", model, config, developerInstructions }) {
     await (ready ?? start());
-    const { thread } = await request("thread/start", { ...(model && { model }), cwd, sandbox, approvalPolicy, approvalsReviewer: "user", ephemeral: true });
+    const { thread } = await request("thread/start", {
+      ...(model && { model }),
+      cwd,
+      sandbox,
+      approvalPolicy,
+      approvalsReviewer: "user",
+      ephemeral: true,
+      ...(config && { config }),
+      ...(developerInstructions && { developerInstructions }),
+    });
     let finish = null;
     let last = "";
     let lastError = "";
