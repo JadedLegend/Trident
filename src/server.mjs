@@ -15,6 +15,7 @@
 //   POST /agents/read|write|save|discard|draft|improve|principles|install|refresh   007's agent builder (draft: { direction, name? };
 //        write/save/discard/improve/principles take the rev from read, and answer 409 when the agent changed meanwhile)
 //   POST /dreamer/dream|stop|settings|interests|refresh   the Dreamer, 007's research colleague (dream: { wp? }; see dreamer.mjs)
+//   POST /promptmarry/improve|explain|council   PromptMarry: rewrite a prompt, explain a reply, or ask a few models
 //   Closing Trident (Ctrl+C, closing its window, a polite stop) first writes down a dream that is running.
 //   POST /settings    { maxAgents?, permissions?, background?, models? }  change Trident-wide settings (permissions: ask | auto | off; models: { lead, claude, codex, openrouter })
 //   GET  /models                                   the models each service offers you right now
@@ -39,6 +40,7 @@ import { openAtlas } from "./atlas.mjs";
 import { openSettings } from "./settings.mjs";
 import { scanFolder, cloneRepo, pickFolder } from "./project-setup.mjs";
 import { guard } from "./guard.mjs";
+import { openPromptMarry } from "./promptmarry.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = join(root, "data");
@@ -125,6 +127,54 @@ dreamer.refresh().catch((err) => console.error("Dreamer:", err.message)); // wor
 settings.announce();
 announceKeys();
 const catalog = openCatalog({ codex });
+// PromptMarry asks a model the same way Ask several does: no tools, your own sign-in, never a stored extra key.
+async function askPromptMarry(engine, system, user) {
+  if (engine === "claude") {
+    const session = claudeSession({
+      cwd: root,
+      instructions: system,
+      model: settings.get().models?.claude || undefined,
+      allowedTools: [],
+      tools: [],
+      permissions: { permissionMode: "default" },
+      canUseTool: async () => ({ behavior: "deny", message: "Answer without tools." }),
+    });
+    try {
+      return await session.run(user);
+    } finally {
+      session.close();
+    }
+  }
+  if (engine === "codex") {
+    const why = codex.unavailableReason();
+    if (why) throw new Error(why);
+    const t = await codex.thread({ cwd: root, sandbox: "read-only", onRequest: async () => ({ decision: "decline" }), model: settings.get().models?.codex || undefined });
+    try {
+      return await t.run(`${system}\n\n${user}`);
+    } finally {
+      t.close();
+    }
+  }
+  if (engine === "openrouter") {
+    if (!openrouter?.key) throw new Error("OpenRouter needs a key. Add it in Settings.");
+    const model = settings.get().models?.openrouter || openrouter.model;
+    const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      redirect: "error",
+      headers: { authorization: `Bearer ${openrouter.key}`, "content-type": "application/json", "x-title": "Trident" },
+      body: JSON.stringify({
+        model,
+        max_tokens: 2000,
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      }),
+    });
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok || answer.error) throw new Error(String(answer.error?.message ?? `HTTP ${r.status}`).slice(0, 200));
+    return answer.choices?.[0]?.message?.content ?? "";
+  }
+  throw new Error("Pick Claude, Codex, or OpenRouter.");
+}
+const promptMarry = openPromptMarry({ ask: askPromptMarry });
 // Check the OpenRouter key and model once at startup, without generating anything.
 openrouter?.check().then((problem) => problem && emit({ type: "error", agent: "openrouter", text: problem })).catch(() => {});
 
@@ -267,6 +317,18 @@ const server = createServer(async (req, res) => {
         { error: "Unknown agent action." };
       if (r.error && !r.exists && !r.stale) return send(400, r.error);
       res.writeHead(r.exists || r.stale ? 409 : 200, { "content-type": "application/json" }).end(JSON.stringify(r));
+    } else if (req.method === "POST" && req.url.startsWith("/promptmarry/")) {
+      // PromptMarry: rewrite a prompt, explain a reply, or ask a few models. Uses the same
+      // Claude, Codex and OpenRouter sign-ins as the rest of Trident. Never sends to the Lead.
+      const d = await body(req);
+      const action = req.url.slice("/promptmarry/".length);
+      const r =
+        action === "improve" ? await promptMarry.improve(d) :
+        action === "explain" ? await promptMarry.explain(d) :
+        action === "council" ? await promptMarry.council(d) :
+        { error: "Unknown PromptMarry action." };
+      if (r.error) return send(400, r.error);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r));
     } else if (req.method === "POST" && req.url.startsWith("/dreamer/")) {
       // The Dreamer: dream now (spends plan usage), change its settings, or work out which project it would pick.
       const d = await body(req);

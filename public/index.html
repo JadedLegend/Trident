@@ -417,6 +417,15 @@
   .dreamer .dreamer-name { margin: 0; font-size: 1.25rem; }
   .dreamer-avatar { width: 3rem; height: 3rem; font-size: 1.25rem; color: var(--primary); border: 0.0625rem solid color-mix(in oklab, var(--primary) 55%, transparent); background: color-mix(in oklab, var(--primary) 12%, transparent); }
   .dreamer-job, .dreamer-next { font-size: 0.9375rem; line-height: 1.5; color: var(--muted-foreground); overflow-wrap: anywhere; }
+
+  /* PromptMarry: one extra page; existing pages keep their own layout */
+  .pm-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 1rem; padding: 1.5rem; max-width: 52rem; }
+  .pm-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .pm-body textarea { min-height: 8rem; }
+  .pm-out { white-space: pre-wrap; line-height: 1.5; margin: 0; }
+  .pm-step { display: grid; gap: 0.5rem; padding: 1rem; }
+  .pm-picks { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .pm-body > .error { margin: 0; color: var(--destructive); }
   .dreamer-next { color: var(--foreground); }
   .dreamer-run { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .dreamer-run .ds-select { width: auto; min-width: 14rem; max-width: 100%; min-height: 2.75rem; }
@@ -515,6 +524,7 @@
    <button type="button" class="wp" id="open-agents"><span class="wp-name">007's</span><span class="wp-team">Agents you build</span></button>
    <button type="button" class="wp" id="open-atlas"><span class="wp-name">Atlas</span><span class="wp-team" id="atlas-sub">What each project has learned</span></button>
    <button type="button" class="wp" id="open-library"><span class="wp-name">Library</span><span class="wp-team" id="library-sub">Skills and notes for every agent</span></button>
+   <button type="button" class="wp" id="open-promptmarry"><span class="wp-name">PromptMarry</span><span class="wp-team">Improve a prompt, or explain a reply</span></button>
    <button type="button" class="wp" id="open-settings"><span class="wp-name">Settings</span></button>
   </div>
  </nav>
@@ -918,6 +928,119 @@
   </div>
  </section>
 
+ <section class="pageview" id="promptmarry-view" aria-labelledby="promptmarry-title" hidden>
+  <header class="top">
+    <h1 id="promptmarry-title">PromptMarry</h1>
+  </header>
+  <div class="pm-body">
+    <p class="hint">Rewrite a rough prompt, ask a few models about an idea, or paste a reply to have it explained in plain words. Nothing goes to the Lead until you put it in Message to Lead and press Send.</p>
+    <div class="pm-tabs" role="tablist" aria-label="PromptMarry">
+      <button type="button" class="ds-btn ds-btn-outline" id="pm-tab-improve" role="tab" aria-selected="true">Improve</button>
+      <button type="button" class="ds-btn ds-btn-ghost" id="pm-tab-council" role="tab" aria-selected="false">Council</button>
+      <button type="button" class="ds-btn ds-btn-ghost" id="pm-tab-plain" role="tab" aria-selected="false">Plain English</button>
+    </div>
+    <p class="error" id="pm-error" role="alert" hidden></p>
+    <p class="hint" id="pm-status" role="status" hidden></p>
+
+    <div id="pm-improve">
+      <div class="ds-field">
+        <label class="ds-label" for="pm-rough">What would you like help with?</label>
+        <textarea class="ds-input ds-textarea" id="pm-rough" placeholder="Describe what you want done"></textarea>
+      </div>
+      <details>
+        <summary>Options</summary>
+        <div class="ds-field">
+          <label class="ds-label" for="pm-engine">Who should rewrite it</label>
+          <select class="ds-select ds-input" id="pm-engine"></select>
+        </div>
+        <div class="ds-field">
+          <label class="ds-label" for="pm-style">How it should read</label>
+          <select class="ds-select ds-input" id="pm-style">
+            <option value="natural">Plain language</option>
+            <option value="cli_agent">Coding helper</option>
+            <option value="claude_xml">Claude (tagged sections)</option>
+            <option value="gpt_structured">OpenAI (named sections)</option>
+            <option value="gemini_clear">Gemini (direct, with checks)</option>
+          </select>
+        </div>
+        <div class="ds-field">
+          <label class="ds-label" for="pm-technique">How to write it</label>
+          <select class="ds-select ds-input" id="pm-technique">
+            <option value="auto">Clear structure</option>
+            <option value="few_shot">With examples</option>
+            <option value="cot">Step by step</option>
+            <option value="prompt_chaining">A queue of steps</option>
+            <option value="generate_knowledge">Gather facts first</option>
+          </select>
+        </div>
+        <div class="ds-field">
+          <label class="ds-label" for="pm-ponytail">Keep it small</label>
+          <select class="ds-select ds-input" id="pm-ponytail">
+            <option value="off">Off</option>
+            <option value="lite">Lite: name a smaller option</option>
+            <option value="full">Full: smallest complete change</option>
+            <option value="ultra">Ultra: push back on extra scope</option>
+          </select>
+        </div>
+      </details>
+      <div class="ds-row">
+        <button type="button" class="ds-btn ds-btn-primary" id="pm-improve-go">Improve prompt</button>
+        <button type="button" class="ds-btn ds-btn-outline" id="pm-review-copy">Copy a short review request</button>
+      </div>
+      <div id="pm-improved-box" hidden>
+        <div class="ds-field">
+          <label class="ds-label" for="pm-improved">Improved prompt</label>
+          <textarea class="ds-input ds-textarea" id="pm-improved"></textarea>
+        </div>
+        <p class="hint" id="pm-notes"></p>
+        <div class="ds-row">
+          <button type="button" class="ds-btn ds-btn-outline" id="pm-copy">Copy</button>
+          <button type="button" class="ds-btn ds-btn-primary" id="pm-to-lead">Put in Message to Lead</button>
+        </div>
+      </div>
+      <div id="pm-chain" hidden></div>
+    </div>
+
+    <div id="pm-council" hidden>
+      <div class="ds-field">
+        <label class="ds-label" for="pm-idea">Idea or question</label>
+        <textarea class="ds-input ds-textarea" id="pm-idea" placeholder="Pitch an idea for a few models to look at"></textarea>
+      </div>
+      <div class="ds-field">
+        <label class="ds-label" for="pm-mode">How they should look at it</label>
+        <select class="ds-select ds-input" id="pm-mode">
+          <option value="standard">Each gives a take</option>
+          <option value="tree_of_thoughts">Different angles</option>
+          <option value="self_consistency">Work alone, then compare</option>
+        </select>
+      </div>
+      <fieldset class="pm-picks">
+        <legend class="ds-label">Models</legend>
+        <label><input type="checkbox" id="pm-use-claude" checked /> Claude</label>
+        <label><input type="checkbox" id="pm-use-codex" checked /> Codex</label>
+        <label id="pm-use-or-row" hidden><input type="checkbox" id="pm-use-or" /> OpenRouter</label>
+      </fieldset>
+      <label><input type="checkbox" id="pm-synth" checked /> Add a short wrap-up</label>
+      <div class="ds-row"><button type="button" class="ds-btn ds-btn-primary" id="pm-council-go">Ask the models</button></div>
+      <div id="pm-council-out"></div>
+    </div>
+
+    <div id="pm-plain" hidden>
+      <div class="ds-field">
+        <label class="ds-label" for="pm-reply">Paste the reply</label>
+        <textarea class="ds-input ds-textarea" id="pm-reply" placeholder="Paste the AI’s reply here"></textarea>
+      </div>
+      <p class="hint">Only this text goes to the model you pick. Remove private details first.</p>
+      <div class="ds-field">
+        <label class="ds-label" for="pm-plain-engine">Explain using</label>
+        <select class="ds-select ds-input" id="pm-plain-engine"></select>
+      </div>
+      <div class="ds-row"><button type="button" class="ds-btn ds-btn-primary" id="pm-plain-go">Explain this</button></div>
+      <div id="pm-plain-out"></div>
+    </div>
+  </div>
+ </section>
+
  <section class="pageview" id="library-view" aria-labelledby="library-title" hidden>
   <header class="top">
     <h1 id="library-title">Library</h1>
@@ -1265,7 +1388,7 @@ events.onmessage = (ev) => {
   if (e.type === "party") { partyData = e; queueParty(); return; }
   if (e.type === "atlas") { atlasData = e; renderAtlas(); if (view === "overview") drawOverview(); return; }
   if (e.type === "settings") { renderSettings(e.settings); return; }
-  if (e.type === "keys") { keys = e; renderKey(); renderModels(); return; }
+  if (e.type === "keys") { keys = e; renderKey(); renderModels(); fillPromptMarryEngines(); return; }
   if (!e.wp || e.wp === current) { apply(e); renderNow(); if (typeof canvasEvent === "function") canvasEvent(e); }
   renderSidebar();
 };
@@ -1280,14 +1403,17 @@ function showView(v) {
   $("agents-view").hidden = v !== "agents";
   $("atlas-view").hidden = v !== "atlas";
   $("canvas-view").hidden = v !== "canvas";
+  $("promptmarry-view").hidden = v !== "promptmarry";
   $("open-atlas").classList.toggle("current", v === "atlas");
   $("open-atlas").setAttribute("aria-current", v === "atlas" ? "page" : "false");
   $("settings-view").hidden = v !== "settings";
   $("open-library").classList.toggle("current", v === "library");
   $("open-agents").classList.toggle("current", v === "agents");
+  $("open-promptmarry").classList.toggle("current", v === "promptmarry");
   $("open-settings").classList.toggle("current", v === "settings");
   $("open-library").setAttribute("aria-current", v === "library" ? "page" : "false");
   $("open-agents").setAttribute("aria-current", v === "agents" ? "page" : "false");
+  $("open-promptmarry").setAttribute("aria-current", v === "promptmarry" ? "page" : "false");
   $("open-settings").setAttribute("aria-current", v === "settings" ? "page" : "false");
   renderSidebar();
   if (v === "library") { renderLibrary(); post("/library/refresh"); } // notes may have changed outside Trident (Obsidian, Joplin)
@@ -1301,9 +1427,11 @@ function showView(v) {
   if (v === "overview") loadOverview();
   if (v === "canvas") canvasOpen();
   if (v === "atlas") { renderAtlas(); post("/atlas/refresh"); } // pages may have been changed outside Trident
+  if (v === "promptmarry") fillPromptMarryEngines();
 }
 $("open-library").addEventListener("click", () => showView("library"));
 $("open-agents").addEventListener("click", () => showView("agents"));
+$("open-promptmarry").addEventListener("click", () => showView("promptmarry"));
 $("open-settings").addEventListener("click", () => showView("settings"));
 
 // ---- 007's ----
@@ -3261,6 +3389,168 @@ function renderParty() {
     return card;
   }));
 }
+
+// ---- PromptMarry: rewrite, council, plain English. Does not send to the Lead. ----
+const PM_REVIEW = "Run a Ponytail over-engineering review on the current diff/changes. Do not hunt for generic style nitpicks; hunt specifically for unnecessary complexity and redundant abstractions. Output one line per finding using ONLY these tags: [delete], [stdlib], [native], [yagni], [shrink]. Never recommend cutting trust-boundary validation, data-loss error handling, security, or accessibility. End with one line stating total net lines removable.";
+let pmTab = "improve";
+function fillPromptMarryEngines() {
+  if (!$("pm-engine")) return;
+  const or = !!keys.openrouter?.set;
+  for (const id of ["pm-engine", "pm-plain-engine"]) {
+    const sel = $(id);
+    const keep = sel.value;
+    sel.replaceChildren();
+    for (const [value, label] of [["claude", "Claude"], ["codex", "Codex"], ...(or ? [["openrouter", "OpenRouter"]] : [])]) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      sel.append(opt);
+    }
+    if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  }
+  $("pm-use-or-row").hidden = !or;
+  if (!or) $("pm-use-or").checked = false;
+}
+function showPromptMarryTab(tab) {
+  pmTab = tab;
+  $("pm-improve").hidden = tab !== "improve";
+  $("pm-council").hidden = tab !== "council";
+  $("pm-plain").hidden = tab !== "plain";
+  for (const [id, name] of [["pm-tab-improve", "improve"], ["pm-tab-council", "council"], ["pm-tab-plain", "plain"]]) {
+    $(id).classList.toggle("ds-btn-outline", tab === name);
+    $(id).classList.toggle("ds-btn-ghost", tab !== name);
+    $(id).setAttribute("aria-selected", tab === name ? "true" : "false");
+  }
+}
+function pmNote(status = "", error = "") {
+  $("pm-status").textContent = status;
+  $("pm-status").hidden = !status;
+  $("pm-error").textContent = error;
+  $("pm-error").hidden = !error;
+}
+async function pmPost(path, data) {
+  const res = await post(path, data);
+  const raw = await res.text();
+  let body = {};
+  try { body = raw ? JSON.parse(raw) : {}; } catch { body = raw; }
+  if (!res.ok) throw new Error(typeof body === "string" && body ? body : body.error || "Couldn't do that.");
+  return body;
+}
+function pmPutInLead(text) {
+  const box = $("text");
+  if (box.value.trim() && box.value.trim() !== text.trim() && !confirm("Replace the message already in Message to Lead?")) return;
+  box.value = text;
+  showView("workplace");
+  box.focus();
+}
+$("pm-tab-improve").addEventListener("click", () => showPromptMarryTab("improve"));
+$("pm-tab-council").addEventListener("click", () => showPromptMarryTab("council"));
+$("pm-tab-plain").addEventListener("click", () => showPromptMarryTab("plain"));
+$("pm-review-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(PM_REVIEW); pmNote("Copied the review request."); }
+  catch { pmNote("", "Select and copy the review request yourself."); }
+});
+$("pm-improve-go").addEventListener("click", async () => {
+  pmNote("Rewriting…");
+  $("pm-improve-go").disabled = true;
+  try {
+    const out = await pmPost("/promptmarry/improve", {
+      rough: $("pm-rough").value,
+      engine: $("pm-engine").value,
+      style: $("pm-style").value,
+      technique: $("pm-technique").value,
+      ponytail: $("pm-ponytail").value,
+    });
+    $("pm-improved").value = out.improved;
+    $("pm-notes").textContent = out.notes ?? "";
+    $("pm-improved-box").hidden = false;
+    const chain = $("pm-chain");
+    chain.replaceChildren();
+    if (out.chain?.length) {
+      chain.hidden = false;
+      $("pm-improved-box").hidden = true;
+      for (const step of out.chain) {
+        const card = el("section", "ds-card pm-step");
+        card.append(el("strong", null, `Step ${step.index}: ${step.title}`), el("p", "pm-out", step.prompt));
+        const row = el("div", "ds-row");
+        const copy = el("button", "ds-btn ds-btn-outline", "Copy");
+        copy.type = "button";
+        copy.addEventListener("click", () => navigator.clipboard.writeText(step.prompt).then(() => pmNote("Copied.")).catch(() => pmNote("", "Copy it yourself.")));
+        const put = el("button", "ds-btn ds-btn-primary", "Put in Message to Lead");
+        put.type = "button";
+        put.addEventListener("click", () => pmPutInLead(step.prompt));
+        row.append(copy, put);
+        card.append(row);
+        chain.append(card);
+      }
+    } else chain.hidden = true;
+    pmNote("Ready. Copy it, or put it in Message to Lead. You still press Send.");
+  } catch (err) {
+    pmNote("", err.message);
+  } finally {
+    $("pm-improve-go").disabled = false;
+  }
+});
+$("pm-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("pm-improved").value); pmNote("Copied."); }
+  catch { pmNote("", "Select the improved prompt and copy it yourself."); }
+});
+$("pm-to-lead").addEventListener("click", () => pmPutInLead($("pm-improved").value));
+$("pm-council-go").addEventListener("click", async () => {
+  const engines = [];
+  if ($("pm-use-claude").checked) engines.push("claude");
+  if ($("pm-use-codex").checked) engines.push("codex");
+  if ($("pm-use-or").checked) engines.push("openrouter");
+  pmNote("Asking the models…");
+  $("pm-council-go").disabled = true;
+  try {
+    const out = await pmPost("/promptmarry/council", { idea: $("pm-idea").value, mode: $("pm-mode").value, engines, synthesize: $("pm-synth").checked });
+    const box = $("pm-council-out");
+    box.replaceChildren();
+    if (out.synthesis) {
+      const wrap = el("section", "ds-card pm-step");
+      wrap.append(el("strong", null, "Wrap-up"), el("p", "pm-out", out.synthesis));
+      box.append(wrap);
+    }
+    for (const item of out.responses ?? []) {
+      const card = el("section", "ds-card pm-step");
+      card.append(el("strong", null, item.branch ? `${item.label} · ${item.branch}` : item.label));
+      card.append(el("p", item.error ? "error" : "pm-out", item.error || item.content));
+      box.append(card);
+    }
+    pmNote("Done.");
+  } catch (err) {
+    pmNote("", err.message);
+  } finally {
+    $("pm-council-go").disabled = false;
+  }
+});
+$("pm-plain-go").addEventListener("click", async () => {
+  pmNote("Reading…");
+  $("pm-plain-go").disabled = true;
+  try {
+    const out = await pmPost("/promptmarry/explain", { reply: $("pm-reply").value, engine: $("pm-plain-engine").value });
+    const box = $("pm-plain-out");
+    box.replaceChildren();
+    for (const [title, text] of [["What it means", out.meaning], ["Where to go next", out.options], ["Suggested reply", out.reply]]) {
+      const card = el("section", "ds-card pm-step");
+      card.append(el("strong", null, title), el("p", "pm-out", text));
+      if (title === "Suggested reply") {
+        const copy = el("button", "ds-btn ds-btn-outline", "Copy reply");
+        copy.type = "button";
+        copy.addEventListener("click", () => navigator.clipboard.writeText(text).then(() => pmNote("Copied.")).catch(() => pmNote("", "Copy it yourself.")));
+        card.append(copy);
+      }
+      box.append(card);
+    }
+    pmNote("Done.");
+  } catch (err) {
+    pmNote("", err.message);
+  } finally {
+    $("pm-plain-go").disabled = false;
+  }
+});
+fillPromptMarryEngines();
 </script>
 <script src="/canvas.js"></script>
 </body>

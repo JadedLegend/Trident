@@ -61,3 +61,12 @@ test("every font the styles name is in public/fonts, with its licence", () => {
     assert.match(readFileSync(join(pub, "fonts", `OFL-${family}.txt`), "utf8"), /SIL OPEN FONT LICENSE/i);
   }
 });
+
+test("the original sidebar places stay, and PromptMarry is an extra page", () => {
+  for (const id of ["open-agents", "open-atlas", "open-library", "open-settings", "open-canvas", "open-overview", "text", "composer"]) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  assert.match(html, /id="open-promptmarry"/);
+  assert.match(html, /id="promptmarry-view"/);
+  assert.match(html, /Message to Lead/);
+});
