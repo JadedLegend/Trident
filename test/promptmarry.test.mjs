@@ -10,6 +10,14 @@ test("chain steps split on the PromptMarry headers", () => {
   assert.match(steps[1].prompt, /Edit one line/);
 });
 
+test("a chain step with an empty title still keeps its text", () => {
+  const steps = parseChainSteps("=== STEP 1: ===\nKeep this line.\n=== STEP 2: Next ===\nThen this.\n");
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0].title, "");
+  assert.match(steps[0].prompt, /Keep this line/);
+  assert.equal(steps[1].title, "Next");
+});
+
 test("plain-English answers need the three fields", () => {
   assert.deepEqual(parseExplain('{"meaning":"It worked.","options":"Wait.","reply":"Please check again."}').meaning, "It worked.");
   assert.throws(() => parseExplain('{"meaning":"only this"}'));

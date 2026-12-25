@@ -91,7 +91,7 @@ export function parseChainSteps(raw) {
   let body = "";
   const flush = () => {
     const prompt = body.trim();
-    if (title && prompt) steps.push({ index: steps.length + 1, title, prompt });
+    if (title !== null && prompt) steps.push({ index: steps.length + 1, title, prompt });
     title = null;
     body = "";
   };
@@ -101,7 +101,7 @@ export function parseChainSteps(raw) {
       flush();
       const cleaned = trimmed.replace(/===\s*$/, "").replace(/^=== STEP\s+/, "").trim();
       title = cleaned.includes(":") ? cleaned.slice(cleaned.indexOf(":") + 1).trim() : cleaned;
-    } else if (title) {
+    } else if (title !== null) {
       body += line + "\n";
     }
   }

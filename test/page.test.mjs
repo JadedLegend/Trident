@@ -63,10 +63,14 @@ test("every font the styles name is in public/fonts, with its licence", () => {
 });
 
 test("the original sidebar places stay, and PromptMarry is an extra page", () => {
-  for (const id of ["open-agents", "open-atlas", "open-library", "open-settings", "open-canvas", "open-overview", "text", "composer"]) {
+  const sidebar = html.match(/<nav class="sidebar"[\s\S]*?<\/nav>/)?.[0] ?? "";
+  for (const id of ["open-agents", "open-atlas", "open-library", "open-settings", "open-promptmarry"]) {
+    assert.match(sidebar, new RegExp(`<button[^>]*\\bid="${id}"`));
+    assert.equal(html.split(`id="${id}"`).length - 1, 1, `${id} should appear once`);
+  }
+  for (const id of ["open-canvas", "open-overview", "text", "composer", "promptmarry-view"]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /id="open-promptmarry"/);
-  assert.match(html, /id="promptmarry-view"/);
   assert.match(html, /Message to Lead/);
+  assert.match(html, /\.pm-body \.error \{[^}]*color:\s*var\(--destructive\)/);
 });
