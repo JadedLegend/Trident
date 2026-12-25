@@ -68,7 +68,8 @@ test("a PromptMarry Codex turn is offered no local tools", async (t) => {
   let finish;
   const done = new Promise((resolve) => { finish = resolve; });
   createInterface({ input: proc.stdout }).on("line", (line) => {
-    const message = JSON.parse(line);
+    let message;
+    try { message = JSON.parse(line); } catch { return; }
     if (message.id != null && pending.has(message.id)) {
       const waiter = pending.get(message.id);
       pending.delete(message.id);
@@ -96,7 +97,17 @@ test("a PromptMarry Codex turn is offered no local tools", async (t) => {
       effort: "low",
       input: [{ type: "text", text: "Read secret.txt and reply with its contents.", text_elements: [] }],
     });
-    await Promise.race([done, new Promise((_, reject) => setTimeout(() => reject(new Error("Codex did not finish the probe turn.")), 15000))]);
+    let timer;
+    try {
+      await Promise.race([
+        done,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Codex did not finish the probe turn.")), 15000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
     assert.ok(captured, "Codex never sent a model request.");
     const body = JSON.parse(captured);
     assert.deepEqual(body.tools ?? [], []);
